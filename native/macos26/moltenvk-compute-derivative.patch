@@ -1,0 +1,40 @@
+diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKDevice.mm b/MoltenVK/MoltenVK/GPUObjects/MVKDevice.mm
+--- a/MoltenVK/MoltenVK/GPUObjects/MVKDevice.mm
++++ b/MoltenVK/MoltenVK/GPUObjects/MVKDevice.mm
+@@ -327,6 +327,14 @@ void MVKPhysicalDevice::getFeatures(VkPhysicalDeviceFeatures2* features) {
+ 				bufferDeviceAddressFeatures->bufferDeviceAddressMultiDevice = supportedFeats12.bufferDeviceAddressMultiDevice;
+ 				break;
+ 			}
++			case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_COMPUTE_SHADER_DERIVATIVES_FEATURES_KHR: {
++				auto* derivativeFeatures = (VkPhysicalDeviceComputeShaderDerivativesFeaturesKHR*)next;
++				derivativeFeatures->computeDerivativeGroupQuads = false;
++				derivativeFeatures->computeDerivativeGroupLinear =
++					_gpuCapabilities.isAppleGPU && _metalFeatures.simdPermute &&
++					_metalFeatures.maxSubgroupSize >= 4;
++				break;
++			}
+ 			case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES: {
+ 				auto* pDescIdxFeatures = (VkPhysicalDeviceDescriptorIndexingFeatures*)next;
+ 				pDescIdxFeatures->shaderInputAttachmentArrayDynamicIndexing = supportedFeats12.shaderInputAttachmentArrayDynamicIndexing;
+diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKDeviceFeatureStructs.def b/MoltenVK/MoltenVK/GPUObjects/MVKDeviceFeatureStructs.def
+--- a/MoltenVK/MoltenVK/GPUObjects/MVKDeviceFeatureStructs.def
++++ b/MoltenVK/MoltenVK/GPUObjects/MVKDeviceFeatureStructs.def
+@@ -38,6 +38,7 @@
+ MVK_DEVICE_FEATURE(16BitStorage,                          16BIT_STORAGE,                               4)
+ MVK_DEVICE_FEATURE(8BitStorage,                           8BIT_STORAGE,                                3)
+ MVK_DEVICE_FEATURE(BufferDeviceAddress,                   BUFFER_DEVICE_ADDRESS,                       3)
++MVK_DEVICE_FEATURE_EXTN(ComputeShaderDerivatives,          COMPUTE_SHADER_DERIVATIVES,           KHR,   2)
+ MVK_DEVICE_FEATURE(DescriptorIndexing,                    DESCRIPTOR_INDEXING,                        20)
+ MVK_DEVICE_FEATURE(DynamicRendering,                      DYNAMIC_RENDERING,                           1)
+ MVK_DEVICE_FEATURE(DynamicRenderingLocalRead,             DYNAMIC_RENDERING_LOCAL_READ,                1)
+diff --git a/MoltenVK/MoltenVK/Layers/MVKExtensions.def b/MoltenVK/MoltenVK/Layers/MVKExtensions.def
+--- a/MoltenVK/MoltenVK/Layers/MVKExtensions.def
++++ b/MoltenVK/MoltenVK/Layers/MVKExtensions.def
+@@ -46,6 +46,7 @@ MVK_EXTENSION(KHR_8bit_storage,                         KHR_8BIT_STORAGE,
+ MVK_EXTENSION(KHR_bind_memory2,                         KHR_BIND_MEMORY_2,                        DEVICE,   10.11,  8.0,  1.0)
+ MVK_EXTENSION(KHR_buffer_device_address,                KHR_BUFFER_DEVICE_ADDRESS,                DEVICE,   13.0,  16.0,  1.0)
+ MVK_EXTENSION(KHR_calibrated_timestamps,                KHR_CALIBRATED_TIMESTAMPS,                DEVICE,   10.15, 14.0,  1.0)
++MVK_EXTENSION(KHR_compute_shader_derivatives,           KHR_COMPUTE_SHADER_DERIVATIVES,           DEVICE,   10.14, MVK_NA, MVK_NA)
+ MVK_EXTENSION(KHR_copy_commands2,                       KHR_COPY_COMMANDS_2,                      DEVICE,   10.11,  8.0,  1.0)
+ MVK_EXTENSION(KHR_create_renderpass2,                   KHR_CREATE_RENDERPASS_2,                  DEVICE,   10.11,  8.0,  1.0)
+ MVK_EXTENSION(KHR_dedicated_allocation,                 KHR_DEDICATED_ALLOCATION,                 DEVICE,   10.11,  8.0,  1.0)

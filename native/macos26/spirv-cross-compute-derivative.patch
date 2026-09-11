@@ -1,0 +1,128 @@
+diff --git a/spirv_msl.cpp b/spirv_msl.cpp
+index c5a9d433..50e9067a 100644
+--- a/spirv_msl.cpp
++++ b/spirv_msl.cpp
+@@ -7160,6 +7160,39 @@ void CompilerMSL::emit_custom_functions()
+ 			statement("");
+ 			break;
+ 
++		case SPVFuncImplComputeDerivativeX:
++			statement("template<typename T>");
++			statement("inline T spvComputeDerivativeX(T value, uint lane)");
++			begin_scope();
++			statement("T other = simd_shuffle_xor(value, 1);");
++			statement("return (lane & 1u) ? value - other : other - value;");
++			end_scope();
++			statement("");
++			break;
++
++		case SPVFuncImplComputeDerivativeY:
++			statement("template<typename T>");
++			statement("inline T spvComputeDerivativeY(T value, uint lane)");
++			begin_scope();
++			statement("T other = simd_shuffle_xor(value, 2);");
++			statement("return (lane & 2u) ? value - other : other - value;");
++			end_scope();
++			statement("");
++			break;
++
++		case SPVFuncImplComputeFwidth:
++			statement("template<typename T>");
++			statement("inline T spvComputeFwidth(T value, uint lane)");
++			begin_scope();
++			statement("T other_x = simd_shuffle_xor(value, 1);");
++			statement("T other_y = simd_shuffle_xor(value, 2);");
++			statement("T dx = (lane & 1u) ? value - other_x : other_x - value;");
++			statement("T dy = (lane & 2u) ? value - other_y : other_y - value;");
++			statement("return abs(dx) + abs(dy);");
++			end_scope();
++			statement("");
++			break;
++
+ 		case SPVFuncImplSubgroupShuffleUp:
+ 			statement("template<typename T>");
+ 			statement("inline T spvSubgroupShuffleUp(T value, ushort delta)");
+@@ -9632,21 +9665,36 @@ void CompilerMSL::emit_instruction(const Instruction &instruction)
+ 	case OpDPdx:
+ 	case OpDPdxFine:
+ 	case OpDPdxCoarse:
+-		MSL_UFOP(dfdx);
++		if (get_execution_model() == ExecutionModelGLCompute &&
++		    get_entry_point().flags.get(ExecutionModeDerivativeGroupLinearKHR))
++			emit_binary_func_op(ops[0], ops[1], ops[2], builtin_subgroup_invocation_id_id,
++			                    "spvComputeDerivativeX");
++		else
++			MSL_UFOP(dfdx);
+ 		register_control_dependent_expression(ops[1]);
+ 		break;
+ 
+ 	case OpDPdy:
+ 	case OpDPdyFine:
+ 	case OpDPdyCoarse:
+-		MSL_UFOP(dfdy);
++		if (get_execution_model() == ExecutionModelGLCompute &&
++		    get_entry_point().flags.get(ExecutionModeDerivativeGroupLinearKHR))
++			emit_binary_func_op(ops[0], ops[1], ops[2], builtin_subgroup_invocation_id_id,
++			                    "spvComputeDerivativeY");
++		else
++			MSL_UFOP(dfdy);
+ 		register_control_dependent_expression(ops[1]);
+ 		break;
+ 
+ 	case OpFwidth:
+ 	case OpFwidthCoarse:
+ 	case OpFwidthFine:
+-		MSL_UFOP(fwidth);
++		if (get_execution_model() == ExecutionModelGLCompute &&
++		    get_entry_point().flags.get(ExecutionModeDerivativeGroupLinearKHR))
++			emit_binary_func_op(ops[0], ops[1], ops[2], builtin_subgroup_invocation_id_id,
++			                    "spvComputeFwidth");
++		else
++			MSL_UFOP(fwidth);
+ 		register_control_dependent_expression(ops[1]);
+ 		break;
+ 
+@@ -19055,6 +19103,29 @@ bool CompilerMSL::OpCodePreprocessor::handle(Op opcode, const uint32_t *args, ui
+ 		uses_discard = true;
+ 		break;
+ 
++	case OpDPdx:
++	case OpDPdxFine:
++	case OpDPdxCoarse:
++	case OpDPdy:
++	case OpDPdyFine:
++	case OpDPdyCoarse:
++	case OpFwidth:
++	case OpFwidthCoarse:
++	case OpFwidthFine:
++		if (self.get_execution_model() == ExecutionModelGLCompute &&
++		    self.get_entry_point().flags.get(ExecutionModeDerivativeGroupLinearKHR))
++		{
++			needs_subgroup_invocation_id = true;
++			if (opcode == OpDPdx || opcode == OpDPdxFine || opcode == OpDPdxCoarse)
++				self.spv_function_implementations.insert(SPVFuncImplComputeDerivativeX);
++			else if (opcode == OpDPdy || opcode == OpDPdyFine || opcode == OpDPdyCoarse)
++				self.spv_function_implementations.insert(SPVFuncImplComputeDerivativeY);
++			else
++				self.spv_function_implementations.insert(SPVFuncImplComputeFwidth);
++			suppress_missing_prototypes = true;
++		}
++		break;
++
+ 	// Emulate texture2D atomic operations
+ 	case OpImageTexelPointer:
+ 	{
+diff --git a/spirv_msl.hpp b/spirv_msl.hpp
+index de8608f6..1cb96d59 100644
+--- a/spirv_msl.hpp
++++ b/spirv_msl.hpp
+@@ -841,6 +841,9 @@ protected:
+ 		SPVFuncImplSubgroupAllEqual,
+ 		SPVFuncImplSubgroupShuffle,
+ 		SPVFuncImplSubgroupShuffleXor,
++		SPVFuncImplComputeDerivativeX,
++		SPVFuncImplComputeDerivativeY,
++		SPVFuncImplComputeFwidth,
+ 		SPVFuncImplSubgroupShuffleUp,
+ 		SPVFuncImplSubgroupShuffleDown,
+ 		SPVFuncImplSubgroupRotate,

@@ -1,0 +1,351 @@
+# UEFN on macOS — CLI proof of concept
+
+## Rosetta-free migration status — September 10, 2026
+
+**The macOS 26 runtime works, including D3D12 GPU submission, but live UEFN
+startup is blocked in FEX/ARM64EC exception handling.** The native runtime
+passed ARM64 Wine, x86-64 FEX, Vulkan, D3D12 feature-level 12.2 device creation,
+and a real offscreen clear/submit/fence wait on the Apple M3 GPU. UEFN then
+reaches Windows DLL initialization and exits before opening the editor.
+
+The historical Intel Sikarugir launcher remains blocked by the no-Rosetta
+policy. Its wrapper, bottle, login state, and game files are preserved. The
+new launcher uses `.runtime/vkmt-macos-26` with the independent prefix at
+`.runtime/prefixes/vkmt-macos-26`. No CrossOver or Rosetta component is used.
+
+[CodeWeavers' ARM64 preview](https://www.codeweavers.com/blog/mjohnson/2026/7/31/crossover-preview-the-right-to-bear-arm64-on-mac)
+uses native ARM64 Wine, ARM64EC, and a custom macOS FEX translator for Windows
+x86/x64 code. It requires a new bottle and macOS 26.5+. The July preview has
+ARM64 DXMT (Direct3D 11), but no D3DMetal/Direct3D 12 support. Our previously
+verified UEFN path uses `-d3d12` and D3DMetal; DXMT is not a drop-in replacement.
+
+CrossOver apps, installers, runtimes, extracted libraries, and license-gated
+downloads are excluded from this project. The intended replacement must use
+free, independently available ARM64 Wine and FEX. The CodeWeavers article
+above is background only, not an installation dependency.
+
+### Free VKMT runtime audit
+
+The public [VKMT-1.0 release](https://github.com/metalsharp/VKMT-Wine/releases/tag/VKMT-1.0)
+was downloaded and audited on macOS 26.6.2, with these results:
+
+- All nine release assets matched their GitHub SHA-256 digests. The four
+  runtime parts reassembled to `5d0652cd89d9d9bf2d6f1d44e57cae9037ff5b16f4f29209fc40a15aa7905848`.
+  This matches the actual release installer and reassembly instructions;
+  the repository documentation describes a different archive hash.
+- All 14,910 files in the package checksum manifest verified. All 869
+  Mach-O files inspected contain ARM64. No absolute symlinks were present.
+  The inspected runtime scripts and provenance do not depend on CrossOver.
+- Eleven non-system absolute library/search paths remain, including the
+  author's build-volume paths in optional Unity Mono profiler libraries.
+  The package therefore is not fully relocatable as advertised.
+- **The native startup test failed:** forced ARM64 `wine --version` exited 1
+  because `ntdll.so` imports `_pipe2` from libSystem. The loader reports that
+  the binary was built for macOS 27.0, newer than this Mac. No Windows
+  executable or FEX workload ran; no UEFN or graphics compatibility was proved.
+- A targeted native rebuild was attempted using upstream Wine 11.12 plus
+  the bundled modified source and Wine's existing `pipe`/`fcntl` fallback.
+  It could not complete: the included snapshot lacks `msync.c`, `msync.h`,
+  and required WoW64 pointer-conversion declarations. This is not a
+  reproducible replacement build from the supplied inputs.
+
+The unmodified candidate is retained under `.runtime/vkmt-1.0-candidate` for
+inspection and the macOS 27 target. Evidence and the repeatable
+startup probe are under `logs/native-runtime-audit-20260910/`. Run:
+
+```sh
+python3 logs/native-runtime-audit-20260910/reproduce.py
+```
+
+The source repository now uses MIT terms for its own material, but the
+downloaded release embeds older PolyForm Noncommercial terms for some
+components. The downloadable package is not a blanket MIT distribution.
+No package redistribution was performed.
+
+The macOS 26 workaround avoids the incomplete source snapshot. It verifies all
+14,909 immutable candidate files, makes an APFS clone, and patches only the two
+known `ntdll.so` copies whose exact hashes import macOS 27's `_pipe2`. Each copy
+is redirected to a loader-relative compatibility library that implements
+`pipe2` with `pipe` and `fcntl`. The original candidate is unchanged. This is a
+reproducible local compatibility build, not a replacement for complete sources
+when publishing or maintaining the runtime upstream.
+
+### Separate macOS 26 and 27 targets
+
+`native-runtime-versions.json` defines two independent native runtime targets.
+The macOS 26 target is locally verified through D3D12 and has a prepared UEFN
+prefix. Its live editor startup is blocked by FEX. The macOS 27 candidate
+remains untested on a matching host.
+
+| Target | Minimum OS | Runtime | Current state |
+| --- | --- | --- | --- |
+| macOS 26 | 26.6 | `.runtime/vkmt-macos-26` | Runtime, FEX, Vulkan, and offscreen D3D12 passed; live UEFN startup fails during DLL initialization in FEX/ARM64EC. |
+| macOS 27 | 27.0 | `.runtime/vkmt-1.0-candidate` | Original audited VKMT-1.0 candidate; execution on 27 untested. |
+
+The macOS 26 editor prefix is `.runtime/prefixes/vkmt-macos-26`. It contains an
+APFS clone of the existing 101 GB Fortnite/UEFN installation, the verified FEX
+providers, and the pinned macOS D3D12 provider. The old Intel bottle and the
+macOS 27 prefix are not reused.
+
+```sh
+cd /Users/elyager/projects/uefn-for-macos
+./check-native-runtime.sh --macos 26 --probe
+./smoke-native-runtime.sh --macos 26
+./run-native-uefn.sh --macos 26 --prepare
+./run-native-uefn.sh --macos 26 --check
+./run-native-uefn.sh --macos 26 --dry-run
+# Reproduce the currently blocked live editor startup:
+./run-native-uefn.sh --macos 26
+
+# Exercise the relevant native Metal primitives, then isolate the exact
+# VKD3D-Proton Shader Model 6.6 capability gate. Exit 0 means every predicate
+# passes; exit 2 is the expected current red result.
+./probe-sm66-gate.sh
+
+# Reconstruct and run the isolated SPIRV-Cross/MoltenVK linear compute-
+# derivative candidate. This writes only under .runtime/build-inputs.
+./probe-sm66-derivative-candidate.sh --prepare
+
+# Re-run it without network access. Omit --skip-moltenvk-build to rebuild
+# the isolated MoltenVK package before probing.
+./probe-sm66-derivative-candidate.sh --skip-moltenvk-build
+
+# Run these on macOS 27:
+./check-native-runtime.sh --macos 27
+./check-native-runtime.sh --macos 27 --probe
+```
+
+The derivative candidate reconstructs public MoltenVK `v1.4.2`, applies the
+preserved VKMT source overlay and safety follow-up, and wires in MoltenVK's
+pinned SPIRV-Cross revision with a focused linear-group lowering. The lowering
+maps `dFdx`, `dFdy`, and `fwidth` to `simd_shuffle_xor` lane pairs. Its probe
+first checks the generated MSL directly, then creates and dispatches the same
+SPIR-V compute pipeline through the isolated MoltenVK library. On the Apple M3,
+all three operations pass in both paths and
+`computeDerivativeGroupLinear` is advertised. Quad derivative groups are not
+advertised, and neither the active provider nor the UEFN prefix is modified.
+
+This candidate does not make Shader Model 6.6 available. General 64-bit buffer
+atomics remain false, and the reconstructed public MoltenVK base still reports
+a variable `4..32` subgroup range without the required-compute-size predicate.
+The exact VKD3D gate therefore continues to return exit `2` by design.
+
+The checker enforces the configured minimum OS and native ARM64 architecture.
+The smoke command creates a fresh throwaway prefix and separately verifies the
+loader, ARM64 Windows execution, x86-64 FEX, Vulkan, and D3D12 GPU submission.
+The UEFN launcher verifies the exact staged provider hashes before launch and
+writes private launch logs plus `startup-result.json` under `logs/`.
+
+The public repository was rechecked at commit
+`7275abf97769a052625586b93399739e5fdfb85d`; VKMT-1.0 remains the only published
+release. Its current patch set does not supply the missing MSync sources or
+the `wow64_pointer_conversion_params` declaration required by the downloaded
+Wine snapshot. See `logs/native-runtime-versions-20260910/source-check.json`.
+A minimum-OS flag alone cannot repair those missing source inputs. The local
+compatibility build instead supplies the missing libc behavior explicitly and
+pins the only patched inputs by hash. The exact private source history remains
+unavailable, but a fresh complete FEX/toolchain reconstruction now exists under
+`.runtime/build-inputs/vkmt-reconstruction`; its provenance and limitations are
+recorded in `.runtime/build-inputs/vkmt-reconstruction/RECONSTRUCTION.md`.
+
+Verification: all 50 tests pass. On macOS 26.6.2, the native loader, Wine prefix,
+ARM64 Windows command, x86-64 FEX command, Vulkan instance, D3D12 12.2 device,
+and offscreen GPU submission all passed. The latest full runtime evidence is
+`logs/native-macos26-smoke-20260910-195927-89946/smoke-result.json`. The staged
+UEFN executable hash is recorded in
+`.runtime/prefixes/vkmt-macos-26/.vkmt/uefn-macos26.json`.
+
+The live UEFN launch starts the executable and loads OpenUSD and engine DLLs,
+then exits before an editor log is created; no editor window was verified. The
+default FEX configuration hits access violation `0xc0000005`; Wine cannot
+dispatch it after crossing the
+ARM64EC translated-frame boundary. The bundled VKMT source documents this exact
+`RtlUnwindEx` limitation in `dlls/xtajit64/vkmt/dispatch.c`. A conservative FEX
+profile gets farther, but FEX raises illegal instruction `0xc000001d` while
+initializing `libfbxsdk.dll`; the mapped x86-64 instruction is an ordinary
+`lea`. Disabling the FEX host-feature mask produces the same exit. Current
+evidence is under
+`logs/native-uefn-macos26-20260910-200616-96138/startup-result.json`.
+
+The `_pipe2` and graphics blockers therefore have a local, reproducible solution
+without maintainer intervention. Full UEFN startup does not currently have a
+configuration-only solution in this VKMT build. A newly reconstructed FEX and
+ARM64EC toolchain now produce an isolated provider pair that reaches the same
+red baseline as the installed pair. The remaining work is a source-level
+correction to JIT-code lifetime and ARM64EC unwind behavior on that baseline.
+
+Version separation learnings:
+
+- Retain the original macOS 27 candidate unchanged for reproducible comparison.
+- Keep runtime and prefix selection explicit; an unsupported candidate must fail before Wine starts.
+- Separate source completeness, native loader startup, FEX execution and UEFN validation as distinct evidence.
+- Use the matched macOS D3D12 provider; the generic DXVK `dxgi.dll` rejects
+  MoltenVK because geometry shaders are unavailable.
+- Treat a successful D3D12 probe as a graphics-runtime result; UEFN can still
+  fail earlier in third-party DLL initialization.
+- Conservative FEX settings avoid the first invalid-frame failure but expose a
+  separate translated illegal instruction in `libfbxsdk.dll`; feature masking
+  does not remove it.
+
+Source recovery examined all 172 reachable VKMT commits and the companion
+MetalSharp source/bundle definitions without recovering the matching missing
+inputs. A targeted compile with an explicit macOS 26.6
+target passed 20 of 24 native ntdll translation units; MSync, loader, socket
+and virtual-memory compilation remain blocked. The base VKMT patch applies
+to clean Wine 11.12, but the later patches fail their independent applicability
+checks against that baseline. The exact failures and an unposted maintainer
+source request are saved under `logs/native-macos26-source-recovery-20260910/`.
+That intervention is no longer required for the macOS 26 loader and graphics
+compatibility path. It is also no longer required to obtain a buildable FEX
+baseline: the reconstructed source, patched toolchain, candidate hashes and
+isolated selection command are documented in
+`.runtime/build-inputs/vkmt-reconstruction/RECONSTRUCTION.md`. The reconstructed
+candidate does not yet make the current UEFN build reach the editor.
+
+Check the current blocker with:
+
+```sh
+cd /Users/elyager/projects/uefn-for-macos
+./check-dependencies.sh
+```
+
+Migration session learnings:
+
+- An ARM64 manager does not make its Intel Wine subprocesses native.
+- Reproducing the preview approach requires its macOS Wine/FEX runtime and a fresh bottle; changing a CPU flag is insufficient.
+- Graphics compatibility must be verified separately from CPU translation.
+- ARM64 architecture alone does not establish OS compatibility: this native
+  release fails at a macOS 27-only libc import on macOS 26.6.
+- Check published binaries and source completeness; documentation and
+  architecture receipts did not reveal the actual startup and rebuild blockers.
+- A loader-relative compatibility library can safely cover this specific libc
+  gap when every patched binary and provider is pinned and reverified.
+- UEFN's first live native launch separated the solved macOS libc issue from a
+  later FEX/ARM64EC translation and exception-unwind failure.
+
+## Historical Intel/Rosetta proof of concept
+
+The remaining sections describe the earlier working Intel setup. Their launch
+and maintenance commands are now blocked by the no-Rosetta policy above.
+
+This checkout contains a dedicated Sikarugir wrapper and an isolated UEFN installation. D3DMetal, Epic login, project opening, Verse compilation, local validation, and a playable PS5 session have been verified. The PS5 result is confirmed by the user, the live session API returned `Connected`, and the editor log recorded the game entering `InProgress`. URC check-in and clean shutdown remain unresolved.
+
+```sh
+cd /Users/elyager/projects/uefn-for-macos
+./run-uefn.sh --check
+./run-uefn.sh
+```
+
+The launcher waits for the wrapper to finish. Close the existing UEFN instance before starting another. Logs are private local artifacts; they can contain account information after signing in.
+
+- Wrapper: `.runtime/UEFN.app`, official Template-1.0.15.
+- Engine: WS12WineSikarugir10.0_6 (Wine 10.0), under `Contents/SharedSupport/wine`.
+- Prefix: `Contents/SharedSupport/prefix`.
+- Graphics: bundled D3DMetal 3.0; DXMT, DXVK and D9VK disabled.
+- Synchronization: MSync enabled; ESync disabled.
+- Arguments: `-d3d12 -nohighdpi`.
+- Files: APFS copy-on-write clone of the existing Fortnite/UEFN 42.10 installation, with independent files. CrossOver's prefix, projects and login state were not imported.
+
+No additional VC++ installers, DLL overrides, URC workarounds or named-pipe patches have been applied. The initial editor check found no confirmed blocker, but the subsequent full-workflow test failed at project validation (see below). The Wine engine differs from CrossOver's Wine 11 base.
+
+Step 3 verification (September 10, 2026):
+
+- User confirmed that the running editor works correctly; no automated UI inspection was performed.
+- The isolated editor log records successful Epic login, project opening, and Verse compilation for the opened project.
+- URC initially logged a disconnect, then retrieved revision 87 with 253 files updated. This verifies retrieval in this run, not check-in or every URC operation.
+- CEF shared-texture errors were followed by a logged fallback from accelerated rendering. No visible blocker was reported; no graphics workaround was added.
+- Data validation, URC check-in, a Fortnite session, PS5/client connection, and clean shutdown remain unverified. No fatal error or shutdown was observed in the inspected log through 10:05:06 UTC.
+
+Full-workflow test results (September 10, 2026):
+
+- The initial `LoreTest2` launch failed on 156 actors referencing 13 disallowed mesh paths. The user cleared these references. All 156 actors were confirmed to have empty mesh references; saving and reloading the level did not clear the reported errors, but a full editor restart did. These actors have no replacement meshes.
+- Lore's QUIC socket setup failed with Windows error 10022. Scratch uploads failed, followed by Epic's `errors.com.epicgames.pre-processing.repository_clone_failure`.
+- Setting `Valkyrie.SyncModule.EnableURCScratchTransport` to `false` through the live editor API enabled the alternate upload path. All 20 staged files uploaded, validation advanced, and the PS5 session ran correctly according to the user. The live session API subsequently returned `Connected`; the log recorded `InProgress` at 11:02:59 UTC.
+- This transport setting is a live-session workaround only: it has not been persisted in the wrapper or verified after another restart. Reapply it through the editor console or MCP before launching a session: `Valkyrie.SyncModule.EnableURCScratchTransport 0`.
+- The session target was configured for the PS5. Confirm `Connect to Platform` after restarting; the local-client option had returned to enabled in the fresh process.
+- URC retrieval was observed, but check-in is not verified and the QUIC transport fault remains. The alternate upload path does not establish full URC functionality.
+- Normal editor closure produced a fatal `WindowsPlatformNamedPipe.cpp` error (`GetLastError() 2`). The old processes subsequently exited on their own; no termination signal was sent.
+
+CLI installation and maintenance automation is now implemented below. A small native macOS manager is now available (see below). Preserve the remaining limitations when deciding the supported workflow.
+
+During a run, Wine writes to `.runtime/UEFN.app/Contents/SharedSupport/Logs/LastRunWine.log`. The editor writes under the isolated prefix at `drive_c/users/Sikarugir/AppData/Local/UnrealEditorFortnite/Saved/Logs/`. After exit, the script copies those logs into `logs/<timestamp>-<pid>/` alongside the wrapper output. A zero launcher exit code does not establish editor success.
+
+The original wrapper was assembled locally. The scripts now reproduce its pinned setup; a fresh end-to-end bootstrap remains unverified. The runtime and game files are excluded from Git.
+
+Official sources:
+
+- [Sikarugir](https://github.com/Sikarugir-App/Sikarugir)
+- [Wrapper releases](https://github.com/Sikarugir-App/Wrapper/releases/tag/v1.0)
+- [Engine releases](https://github.com/Sikarugir-App/Engines/releases/tag/v1.0)
+
+Downloaded archive SHA-256 hashes, verified against GitHub release metadata:
+
+```text
+Template-1.0.15.tar.xz
+34273bcce885ce5a7fd6937af9ea344bb9961de7d55d6193f7413142e835c8c3
+
+WS12WineSikarugir10.0_6.tar.xz
+9da7ee0cbf386522f3a9906943726d9c3c125dbbd9ab120e3cde80e88d6091b2
+```
+
+
+## Repeatable installation and maintenance
+
+All scripts read `uefn-runtime.json`. Paths are relative to this checkout; the wrapper must stay inside `.runtime`. Python 3.9+ and macOS 14+ are required. The Python standard library handles JSON, plist updates and orchestration without extra packages. System tools perform downloads, archive extraction and APFS clones.
+
+1. Check dependencies: `./check-dependencies.sh`. This now reports the no-Rosetta migration blocker; it does not install or recommend Rosetta.
+2. Preview setup: `./setup-uefn.sh --dry-run`, then run `./setup-uefn.sh` with the editor closed. Missing wrapper/engine archives are downloaded from the pinned official URLs and SHA-256 checked before extraction. Archives are cached in `.runtime/downloads`. Existing wrapper/engine directories are preserved. A missing prefix is initialized using Sikarugir's `WSS-wineprefixcreate` command.
+3. Install from an existing working Fortnite/UEFN folder: `./install-uefn.sh --source "/absolute/path/to/Fortnite" --dry-run`, then omit `--dry-run`. Only game files are APFS-cloned into a staging directory and promoted after the executable check. Login state and projects elsewhere in the source prefix are not copied. The source must be on a filesystem supporting this clone operation; there is no silent full-copy fallback. Existing installations are left alone.
+4. Check and launch: `./run-uefn.sh --check`, then `./run-uefn.sh`. `--check` validates files and configured settings, not editor behavior. `./run-uefn.sh --dry-run` previews the launch command.
+5. Repair configuration: `./repair-uefn.sh --dry-run`, then `./repair-uefn.sh`. Changed plist settings get a timestamped backup; unrelated settings are retained. For damaged or newer game files, add `--source "/absolute/path/to/working/Fortnite"`. This stages a fresh clone and preserves the previous game directory in a timestamped sibling backup before replacement. It does not merge installations. Remove old backups manually only after verifying the replacement.
+
+Every script accepts `--config /path/to/settings.json`. Setup restores missing wrapper/engine directories; it does not overwrite a damaged existing wrapper or engine. For that case, choose a new `.runtime/*.app` path in a separate settings file and perform setup/install there, preserving the original prefix and its user data. Engine upgrades are explicit configuration changes for a fresh wrapper, not automatic updates to the proven runtime.
+
+Launch and maintenance share a lock in `logs/.runtime-lock/owner.json` and refuse to proceed while this wrapper or its Wine engine is running. A legacy `logs/.launch-lock` also blocks operations. After an abnormal interruption, inspect the recorded PID and runtime processes before manually removing a stale lock. Scripts never kill processes or automatically delete locks. A failed process inspection aborts the operation. Dry runs do not lock, download, mutate the runtime, or launch UEFN.
+
+Logs are created privately under `logs/<timestamp>-<pid>/`, retaining `launcher.log`, `wine.log`, `editor.log` and `launcher-exit-code.txt`. Wine environment variables inherited from other prefixes are removed. A zero launcher exit still does not establish editor success.
+
+The upload workaround remains manual: `Valkyrie.SyncModule.EnableURCScratchTransport 0`. The launcher reminds you to apply it and confirm **Connect to Platform**. This step does not claim persistent transport settings, URC check-in, clean shutdown, or a local Fortnite client.
+
+Verification: dependency checks and configuration/file checks passed against the existing runtime. Targeted tests cover independent APFS clones, repeat installation, configuration backups, game replacement backups, incomplete destinations, symlink/path rejection, locks, checksum rejection and environment isolation. Maintenance correctly refused the running editor. Fresh archive-to-editor bootstrap and the new launch path remain unverified because the existing editor was left running.
+
+Run the focused tests with `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v`.
+
+Session learnings:
+
+- Keep the proven engine and graphics settings pinned; runtime upgrades need a separate wrapper to preserve a rollback path.
+- APFS clone staging gives independent game files without importing another prefix's login or project state.
+- UEFN was running during automation work, so verification used fixtures and read-only checks; maintenance refusal was also tested against that process.
+
+
+## macOS manager
+
+Build with Xcode command-line tools and Python 3 installed:
+
+```sh
+cd /Users/elyager/projects/uefn-for-macos
+./build-app.sh
+open "build/UEFN Manager.app"
+```
+
+The native AppKit app adds no dependencies and runs the existing shell scripts:
+
+| Button | Behavior |
+| --- | --- |
+| Install | Choose a working Fortnite folder, run setup, then install game files. |
+| Launch | Run the launcher and retain output until it exits. |
+| Update | Choose newer working game files and run repair with that source; the scripts back up the previous installation. This does not download game updates or upgrade Wine. |
+| Repair | Restore missing runtime components through setup, then repair configured settings. Existing damaged wrapper/engine directories are not replaced. |
+| View Logs | Open the checkout's logs folder in Finder. |
+
+Output appears in the window and is saved privately to `logs/manager-<UUID>.log`. The window retains only recent output to bound memory. Operations run off the UI thread, stop on failure, and disable other operation buttons until finished. View Logs remains available. Quit is blocked during an operation; close UEFN normally before quitting the manager after Launch. Existing script locks still enforce runtime ownership across processes.
+
+This is a local, ad-hoc signed app tied to the absolute checkout path recorded at build time. The bundle can be moved, but the checkout must remain in place; rebuild after moving the checkout. It is not a standalone installer or notarized distribution. The existing runtime limitations and manual session workaround still apply.
+
+Verification: the native executable compiled, the build script passed shell syntax validation, and all 10 existing runtime fixture tests passed. Live UI interactions and button-triggered runtime operations remain unverified. No installation, update, repair, or editor launch was performed during app verification.
+
+App session learnings:
+
+- Keep operation safety and game replacement in the existing scripts; the app only selects inputs, runs commands, and presents output.
+- Finder-launched apps need an explicit executable search path for Python installed through common macOS locations.
+- The workspace sandbox rejected writes despite the listed writable root; explicit project access allowed the build.
