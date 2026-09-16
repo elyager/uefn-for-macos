@@ -1,4 +1,3 @@
-import importlib.util
 import json
 import hashlib
 import shutil
@@ -9,10 +8,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-spec = importlib.util.spec_from_file_location('runtime', Path(__file__).resolve().parents[1] / 'scripts/runtime.py')
-m = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(m)
-CONFIG = json.loads((m.ROOT / 'uefn-runtime.json').read_text())
+from scripts.runtime import runtime as m
+CONFIG = json.loads((m.ROOT / 'config/uefn-runtime.json').read_text())
 
 
 class RuntimeTests(unittest.TestCase):

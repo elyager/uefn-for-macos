@@ -1,6 +1,73 @@
 # UEFN on macOS — CLI proof of concept
 
-## Rosetta-free migration status — September 10, 2026
+## Repository layout
+
+- `config/` contains maintained runtime and translation-suite configuration.
+- `docs/` contains the [project status](docs/ESTADO-DEL-PROYECTO.md) and
+  dated implementation plans.
+- `native/arm64ec-unwind/` and `native/translation-tests/` are cohesive native
+  test units.
+- `native/macos26/` separates patches, probes, shims, manifests, and their
+  supporting documentation.
+- `bin/` contains stable user-facing commands; `scripts/` groups their Python
+  implementations and experimental tools by responsibility.
+- `build/`, `logs/`, and `.runtime/` contain generated or private artifacts and
+  remain ignored.
+
+Root shell commands are temporary compatibility wrappers for existing local
+workflows. New references should use the corresponding command in `bin/` or
+the responsibility-specific tool under `scripts/`.
+
+## Fast translation tests
+
+Run `./bin/test-translation.sh` to test the selected ARM64/FEX/D3D12 candidate
+without starting UEFN. The suite checks CPU instructions, threads, exception
+unwinding, GPU pixels, and DXBC/DXIL compute results. It caches its own prefix
+and compiled probes, and writes timed JSON results and per-test logs.
+
+Run `./bin/test-translation.sh --test dxmt-clear` for the isolated D3D11/DXMT
+offscreen clear/readback probe. It temporarily stages and then restores the
+suite-owned prefix; it does not alter UEFN's D3D12 default or prove editor,
+window, CEF, plugin, or project behavior.
+
+See [the testing guide](native/translation-tests/README.md) for configuration,
+focused tests, optional engine/presentation regressions, and coverage limits.
+The default candidate is explicit in `config/translation-suite.json`.
+
+## Experimental D3D11 -> DXMT -> Metal variant
+
+The DXMT route is isolated from the default D3D12 prefix. It APFS-clones the
+prepared native prefix and, for a candidate provider, the Wine build. It stages
+the ARM64EC DXMT pair, loads the matching native `winemetal` bridge and DXMT
+configuration, and records their hashes in `launch-context.json`.
+
+```sh
+./bin/run-native-uefn.sh --macos 26 --rhi d3d11 --d3d11-flag dx11 --sm5 --dxmt --dry-run
+./bin/run-native-uefn.sh --macos 26 --rhi d3d11 --d3d11-flag dx11 --sm5 --dxmt
+```
+
+This is a test variant only. It does not replace or modify the default D3D12
+route, and a process exit code alone does not prove that the editor rendered.
+
+## Current status — September 13, 2026
+
+This is an advanced Rosetta-free proof of concept, but it is not yet usable.
+The ARM64 Wine runtime reports `wine-11.12-29-gc13760f`, and the native stack
+has demonstrated x86-64 execution through FEX, Vulkan, D3D12 12.2, and GPU
+submission. The newest UEFN candidate detects the Apple M3, accepts D3D12/SM6,
+creates the D3D12 device, loads shader libraries, initializes the engine, and
+compiles Verse. It then stalls around native Epic/Valkyrie login initialization;
+no usable editor window, project workflow, or session has been verified.
+
+The no-Rosetta policy is enforced for the historical launcher. The exact
+successful candidate source state has been recovered into
+`.runtime/build-inputs/uefn-sm6-vkd3d`, together with its pinned commit and
+submodules, ordered patches, build command, rebuilt DLL snapshot, and hashes.
+Run `./scripts/candidates/rebuild-uefn-sm6-vkd3d.sh --verify`; see
+`native/macos26/docs/UEFN-SM6-VKD3D.md` for provenance and the byte-reproducibility
+limit. The rebuilt DLLs have not yet been live-tested with UEFN.
+
+## Previous Rosetta-free migration status — September 10, 2026
 
 **The macOS 26 runtime works, including D3D12 GPU submission, but live UEFN
 startup is blocked in FEX/ARM64EC exception handling.** The native runtime
@@ -72,7 +139,7 @@ when publishing or maintaining the runtime upstream.
 
 ### Separate macOS 26 and 27 targets
 
-`native-runtime-versions.json` defines two independent native runtime targets.
+`config/native-runtime-versions.json` defines two independent native runtime targets.
 The macOS 26 target is locally verified through D3D12 and has a prepared UEFN
 prefix. Its live editor startup is blocked by FEX. The macOS 27 candidate
 remains untested on a matching host.
@@ -89,30 +156,30 @@ macOS 27 prefix are not reused.
 
 ```sh
 cd /Users/elyager/projects/uefn-for-macos
-./check-native-runtime.sh --macos 26 --probe
-./smoke-native-runtime.sh --macos 26
-./run-native-uefn.sh --macos 26 --prepare
-./run-native-uefn.sh --macos 26 --check
-./run-native-uefn.sh --macos 26 --dry-run
+./bin/check-native-runtime.sh --macos 26 --probe
+./bin/smoke-native-runtime.sh --macos 26
+./bin/run-native-uefn.sh --macos 26 --prepare
+./bin/run-native-uefn.sh --macos 26 --check
+./bin/run-native-uefn.sh --macos 26 --dry-run
 # Reproduce the currently blocked live editor startup:
-./run-native-uefn.sh --macos 26
+./bin/run-native-uefn.sh --macos 26
 
 # Exercise the relevant native Metal primitives, then isolate the exact
 # VKD3D-Proton Shader Model 6.6 capability gate. Exit 0 means every predicate
 # passes; exit 2 is the expected current red result.
-./probe-sm66-gate.sh
+./scripts/translation/probe-sm66-gate.sh
 
 # Reconstruct and run the isolated SPIRV-Cross/MoltenVK linear compute-
 # derivative candidate. This writes only under .runtime/build-inputs.
-./probe-sm66-derivative-candidate.sh --prepare
+./scripts/candidates/probe-sm66-derivative-candidate.sh --prepare
 
 # Re-run it without network access. Omit --skip-moltenvk-build to rebuild
 # the isolated MoltenVK package before probing.
-./probe-sm66-derivative-candidate.sh --skip-moltenvk-build
+./scripts/candidates/probe-sm66-derivative-candidate.sh --skip-moltenvk-build
 
 # Run these on macOS 27:
-./check-native-runtime.sh --macos 27
-./check-native-runtime.sh --macos 27 --probe
+./bin/check-native-runtime.sh --macos 27
+./bin/check-native-runtime.sh --macos 27 --probe
 ```
 
 The derivative candidate reconstructs public MoltenVK `v1.4.2`, applies the
@@ -206,7 +273,7 @@ Check the current blocker with:
 
 ```sh
 cd /Users/elyager/projects/uefn-for-macos
-./check-dependencies.sh
+./bin/check-dependencies.sh
 ```
 
 Migration session learnings:
@@ -232,8 +299,8 @@ This checkout contains a dedicated Sikarugir wrapper and an isolated UEFN instal
 
 ```sh
 cd /Users/elyager/projects/uefn-for-macos
-./run-uefn.sh --check
-./run-uefn.sh
+./bin/run-uefn.sh --check
+./bin/run-uefn.sh
 ```
 
 The launcher waits for the wrapper to finish. Close the existing UEFN instance before starting another. Logs are private local artifacts; they can contain account information after signing in.
@@ -291,13 +358,13 @@ WS12WineSikarugir10.0_6.tar.xz
 
 ## Repeatable installation and maintenance
 
-All scripts read `uefn-runtime.json`. Paths are relative to this checkout; the wrapper must stay inside `.runtime`. Python 3.9+ and macOS 14+ are required. The Python standard library handles JSON, plist updates and orchestration without extra packages. System tools perform downloads, archive extraction and APFS clones.
+All scripts read `config/uefn-runtime.json`. Paths are relative to this checkout; the wrapper must stay inside `.runtime`. Python 3.9+ and macOS 14+ are required. The Python standard library handles JSON, plist updates and orchestration without extra packages. System tools perform downloads, archive extraction and APFS clones.
 
-1. Check dependencies: `./check-dependencies.sh`. This now reports the no-Rosetta migration blocker; it does not install or recommend Rosetta.
-2. Preview setup: `./setup-uefn.sh --dry-run`, then run `./setup-uefn.sh` with the editor closed. Missing wrapper/engine archives are downloaded from the pinned official URLs and SHA-256 checked before extraction. Archives are cached in `.runtime/downloads`. Existing wrapper/engine directories are preserved. A missing prefix is initialized using Sikarugir's `WSS-wineprefixcreate` command.
-3. Install from an existing working Fortnite/UEFN folder: `./install-uefn.sh --source "/absolute/path/to/Fortnite" --dry-run`, then omit `--dry-run`. Only game files are APFS-cloned into a staging directory and promoted after the executable check. Login state and projects elsewhere in the source prefix are not copied. The source must be on a filesystem supporting this clone operation; there is no silent full-copy fallback. Existing installations are left alone.
-4. Check and launch: `./run-uefn.sh --check`, then `./run-uefn.sh`. `--check` validates files and configured settings, not editor behavior. `./run-uefn.sh --dry-run` previews the launch command.
-5. Repair configuration: `./repair-uefn.sh --dry-run`, then `./repair-uefn.sh`. Changed plist settings get a timestamped backup; unrelated settings are retained. For damaged or newer game files, add `--source "/absolute/path/to/working/Fortnite"`. This stages a fresh clone and preserves the previous game directory in a timestamped sibling backup before replacement. It does not merge installations. Remove old backups manually only after verifying the replacement.
+1. Check dependencies: `./bin/check-dependencies.sh`. This now reports the no-Rosetta migration blocker; it does not install or recommend Rosetta.
+2. Preview setup: `./bin/setup-uefn.sh --dry-run`, then run `./bin/setup-uefn.sh` with the editor closed. Missing wrapper/engine archives are downloaded from the pinned official URLs and SHA-256 checked before extraction. Archives are cached in `.runtime/downloads`. Existing wrapper/engine directories are preserved. A missing prefix is initialized using Sikarugir's `WSS-wineprefixcreate` command.
+3. Install from an existing working Fortnite/UEFN folder: `./bin/install-uefn.sh --source "/absolute/path/to/Fortnite" --dry-run`, then omit `--dry-run`. Only game files are APFS-cloned into a staging directory and promoted after the executable check. Login state and projects elsewhere in the source prefix are not copied. The source must be on a filesystem supporting this clone operation; there is no silent full-copy fallback. Existing installations are left alone.
+4. Check and launch: `./bin/run-uefn.sh --check`, then `./bin/run-uefn.sh`. `--check` validates files and configured settings, not editor behavior. `./bin/run-uefn.sh --dry-run` previews the launch command.
+5. Repair configuration: `./bin/repair-uefn.sh --dry-run`, then `./bin/repair-uefn.sh`. Changed plist settings get a timestamped backup; unrelated settings are retained. For damaged or newer game files, add `--source "/absolute/path/to/working/Fortnite"`. This stages a fresh clone and preserves the previous game directory in a timestamped sibling backup before replacement. It does not merge installations. Remove old backups manually only after verifying the replacement.
 
 Every script accepts `--config /path/to/settings.json`. Setup restores missing wrapper/engine directories; it does not overwrite a damaged existing wrapper or engine. For that case, choose a new `.runtime/*.app` path in a separate settings file and perform setup/install there, preserving the original prefix and its user data. Engine upgrades are explicit configuration changes for a fresh wrapper, not automatic updates to the proven runtime.
 
@@ -324,7 +391,7 @@ Build with Xcode command-line tools and Python 3 installed:
 
 ```sh
 cd /Users/elyager/projects/uefn-for-macos
-./build-app.sh
+./bin/build-app.sh
 open "build/UEFN Manager.app"
 ```
 

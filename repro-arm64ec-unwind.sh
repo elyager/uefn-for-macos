@@ -1,4 +1,4 @@
 #!/bin/sh
 set -eu
-cd "$(dirname "$0")"
-exec python3 scripts/arm64ec_unwind_repro.py --macos 26 "$@"
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+exec "$ROOT/scripts/reproducers/repro-arm64ec-unwind.sh" "$@"

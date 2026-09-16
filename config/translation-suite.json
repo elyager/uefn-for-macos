@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "name": "uefn-cef-paint-v3-translation-stack",
+  "runtime": ".runtime/translation-suite/runtime-cef-paint-v3",
+  "cpu_provider_dir": ".runtime/build-inputs/vkmt-reconstruction/candidate/providers-dispatcher",
+  "rhi_provider_dir": ".runtime/build-inputs/vkmt-reconstruction/candidate/rhi-dxvk-patched-swapchain",
+  "dxmt_provider_dir": ".runtime/translation-suite/runtime-cef-paint-v3/dxmt-v0.80",
+  "dxmt_config": ".runtime/vkmt-macos-26/runtime/dxmt.conf",
+  "moltenvk_dir": ".runtime/vkmt-macos-26/graphics/vkd3d-proton-macos-v1.0",
+  "dxcompiler_dir": ".runtime/prefixes/vkmt-macos-26/drive_c/Program Files/Epic Games/Fortnite/Engine/Binaries/ThirdParty/ShaderConductor/Win64",
+  "metal_shader_shim": ".runtime/build-inputs/metal-restrict-shim/libUEFNMetalRestrict.dylib",
+  "toolchain": ".runtime/build-inputs/vkmt-reconstruction/toolchains/llvm-mingw-20260616-ucrt-macos-universal",
+  "environment": {
+    "FEX_TSOENABLED": "0",
+    "FEX_VECTORTSOENABLED": "0",
+    "FEX_MEMCPYSETTSOENABLED": "0",
+    "VKD3D_CONFIG": "nodxr",
+    "VKD3D_FEATURE_LEVEL": "12_2",
+    "VKD3D_SHADER_MODEL": "6_6",
+    "VKMT_WOW64_SYNC_METRICS": "1",
+    "VKMT_STEAM_BOOTSTRAP_WAKE_RECOVERY": "1"
+  }
+}

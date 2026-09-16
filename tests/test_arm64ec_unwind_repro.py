@@ -1,14 +1,8 @@
-import importlib.util
 from pathlib import Path
-import sys
 import tempfile
 import unittest
 
-MODULE = Path(__file__).resolve().parents[1] / 'scripts/arm64ec_unwind_repro.py'
-sys.path.insert(0, str(MODULE.parent))
-spec = importlib.util.spec_from_file_location('arm64ec_unwind_repro', MODULE)
-m = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(m)
+from scripts.reproducers import arm64ec_unwind_repro as m
 
 
 class Arm64ECUnwindReproTests(unittest.TestCase):

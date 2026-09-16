@@ -1,4 +1,4 @@
-#!/bin/bash
-set -euo pipefail
-ROOT="$(cd "$(dirname "$0")" && pwd -P)"
-exec /usr/bin/arch -arm64 python3 "$ROOT/scripts/sm66_probe.py" "$@"
+#!/bin/sh
+set -eu
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+exec "$ROOT/scripts/translation/probe-sm66-gate.sh" "$@"

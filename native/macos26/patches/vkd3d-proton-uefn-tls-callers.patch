@@ -1,0 +1,42 @@
+diff --git a/libs/vkd3d/device.c b/libs/vkd3d/device.c
+--- a/libs/vkd3d/device.c
++++ b/libs/vkd3d/device.c
+@@ -6665 +6665 @@
+-    if (d3d12_uav_info)
++    if (vkd3d_get_d3d12_uav_info())
+@@ -6671 +6671 @@
+-            d3d12_uav_info->surfaceHandle = d3d12_device_find_shader_visible_descriptor_heap_offset(device, descriptor.ptr,
++            vkd3d_get_d3d12_uav_info()->surfaceHandle = d3d12_device_find_shader_visible_descriptor_heap_offset(device, descriptor.ptr,
+@@ -6674 +6674 @@
+-            if (d3d12_uav_info->surfaceHandle == UINT32_MAX)
++            if (vkd3d_get_d3d12_uav_info()->surfaceHandle == UINT32_MAX)
+@@ -6681 +6681 @@
+-                d3d12_uav_info->surfaceHandle = 0;
++                vkd3d_get_d3d12_uav_info()->surfaceHandle = 0;
+@@ -6685,2 +6685,2 @@
+-            d3d12_uav_info->gpuVAStart = 0;
+-            d3d12_uav_info->gpuVASize = 0;
++            vkd3d_get_d3d12_uav_info()->gpuVAStart = 0;
++            vkd3d_get_d3d12_uav_info()->gpuVASize = 0;
+@@ -6689 +6689 @@
+-        d3d12_uav_info = NULL;
++        vkd3d_set_d3d12_uav_info(NULL);
+@@ -6725 +6725 @@
+-    if (d3d12_uav_info)
++    if (vkd3d_get_d3d12_uav_info())
+@@ -6731,2 +6731,2 @@
+-            d3d12_uav_info->gpuVAStart = d.view->info.buffer.va;
+-            d3d12_uav_info->gpuVASize = d.view->info.buffer.range;
++            vkd3d_get_d3d12_uav_info()->gpuVAStart = d.view->info.buffer.va;
++            vkd3d_get_d3d12_uav_info()->gpuVASize = d.view->info.buffer.range;
+@@ -6743 +6743 @@
+-            d3d12_uav_info->surfaceHandle = VK_CALL(vkGetImageViewHandleNVX(device->vk_device, &imageViewHandleInfo));
++            vkd3d_get_d3d12_uav_info()->surfaceHandle = VK_CALL(vkGetImageViewHandleNVX(device->vk_device, &imageViewHandleInfo));
+@@ -6751,2 +6751,2 @@
+-            d3d12_uav_info->gpuVAStart = out_info.deviceAddress;
+-            d3d12_uav_info->gpuVASize = out_info.size;
++            vkd3d_get_d3d12_uav_info()->gpuVAStart = out_info.deviceAddress;
++            vkd3d_get_d3d12_uav_info()->gpuVASize = out_info.size;
+@@ -6755 +6755 @@
+-        d3d12_uav_info = NULL;
++        vkd3d_set_d3d12_uav_info(NULL);

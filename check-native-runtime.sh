@@ -1,4 +1,4 @@
-#!/bin/bash
-set -euo pipefail
-ROOT="$(cd "$(dirname "$0")" && pwd -P)"
-exec /usr/bin/arch -arm64 python3 "$ROOT/scripts/native_versions.py" "$@"
+#!/bin/sh
+set -eu
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+exec "$ROOT/bin/check-native-runtime.sh" "$@"

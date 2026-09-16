@@ -1,16 +1,10 @@
 import hashlib
-import importlib.util
 from pathlib import Path
-import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
-MODULE = Path(__file__).resolve().parents[1] / 'scripts/macos26_builder.py'
-sys.path.insert(0, str(MODULE.parent))
-spec = importlib.util.spec_from_file_location('macos26_builder', MODULE)
-m = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(m)
+from scripts.runtime import macos26_builder as m
 
 
 class MacOS26BuilderTests(unittest.TestCase):

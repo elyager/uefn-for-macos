@@ -1,4 +1,3 @@
-import importlib.util
 import io
 from pathlib import Path
 import sys
@@ -6,11 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-SCRIPTS = Path(__file__).resolve().parents[1] / 'scripts'
-sys.path.insert(0, str(SCRIPTS))
-spec = importlib.util.spec_from_file_location('native_versions', SCRIPTS / 'native_versions.py')
-m = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(m)
+from scripts.runtime import native_versions as m
 
 
 class NativeVersionTests(unittest.TestCase):

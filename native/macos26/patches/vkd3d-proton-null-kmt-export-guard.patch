@@ -1,0 +1,23 @@
+diff --git a/libs/vkd3d/d3dkmt.c b/libs/vkd3d/d3dkmt.c
+--- a/libs/vkd3d/d3dkmt.c
++++ b/libs/vkd3d/d3dkmt.c
+@@ -89,16 +89,17 @@
+ void d3d12_resource_open_export_kmt(struct d3d12_resource *resource, struct d3d12_device *device,
+         struct vkd3d_memory_allocation *allocation)
+ {
+     const struct vkd3d_vk_device_procs *vk_procs = &device->vk_procs;
+     VkMemoryGetWin32HandleInfoKHR win32_handle_info;
+     D3DKMT_OPENRESOURCEFROMNTHANDLE open = {0};
+     D3DDDI_OPENALLOCATIONINFO2 alloc = {0};
+     VkResult vr;
+     char dummy;
+ 
+-    if (!device->kmt_local)
++    if (!device->kmt_local || !vk_procs->vkGetMemoryWin32HandleKHR)
+     {
+-        /* D3DKMT API isn't supported */
++        /* D3DKMT export isn't supported without the matching Vulkan procedure. */
++        WARN("Skipping KMT resource export because vkGetMemoryWin32HandleKHR is unavailable.\n");
+         return;
+     }
+ 

@@ -1,0 +1,17 @@
+--- a/FEXCore/Source/Interface/Core/JIT/BranchOps.cpp
++++ b/FEXCore/Source/Interface/Core/JIT/BranchOps.cpp
+@@ -394,6 +394,14 @@ DEF_OP(CondJump) {
+ 
+   auto TrueTargetLabel = JumpTarget(Op->TrueBlock);
+ 
++  // A taken conditional branch can form the back-edge of an entire guest
++  // loop. Without checking the cooperative-suspend doorbell here, that loop
++  // can remain inside one compiled block indefinitely and never reach either
++  // the block-entry or unconditional-back-edge checks.
++  if (TrueTargetLabel->Backward.Location) {
++    EmitSuspendInterruptCheck();
++  }
++
+   if (Op->FromNZCV) {
+     b_OrRestart(MapCC(Op->Cond), TrueTargetLabel);
+   } else {

@@ -1,13 +1,7 @@
-import importlib.util
-from pathlib import Path
 import struct
 import unittest
 
-
-MODULE = Path(__file__).resolve().parents[1] / "scripts/sm66_derivative_candidate.py"
-spec = importlib.util.spec_from_file_location("sm66_derivative_candidate", MODULE)
-m = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(m)
+from scripts.candidates import sm66_derivative_candidate as m
 
 
 class ShaderModel66DerivativeCandidateTests(unittest.TestCase):
@@ -47,8 +41,10 @@ class ShaderModel66DerivativeCandidateTests(unittest.TestCase):
         self.assertIn("vkCmdDispatch", vulkan)
 
     def test_launcher_forces_native_arm64(self):
-        launcher = (m.ROOT / "probe-sm66-derivative-candidate.sh").read_text()
-        self.assertIn("/usr/bin/arch -arm64 /usr/bin/python3", launcher)
+        launcher = (m.ROOT / "scripts/candidates/"
+                    "probe-sm66-derivative-candidate.sh").read_text()
+        self.assertIn("/usr/bin/arch -arm64", launcher)
+        self.assertIn("/usr/bin/python3 -m", launcher)
 
 
 if __name__ == "__main__":

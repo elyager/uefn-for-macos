@@ -1,0 +1,196 @@
+{
+  "schema_version": 1,
+  "status": "source-equivalent rebuild; a candidate KMT guard passes the prior null vkGetMemoryWin32HandleKHR boundary but later fails three compute PSOs with VK_ERROR_INITIALIZATION_FAILED before a usable editor",
+  "source": {
+    "url": "https://github.com/HansKristian-Work/vkd3d-proton.git",
+    "commit": "3dfc6f07d0953b1e8b41705275c2c59cc7374fc5",
+    "submodules": {
+      "khronos/SPIRV-Headers": "f88a2d766840fc825af1fc065977953ba1fa4a91",
+      "khronos/Vulkan-Headers": "0e9de566b7d4051c5cc1b762e242c46565956bdf",
+      "subprojects/dxil-spirv": "7ecda135de740f4db016c2bbdf8b021ce6b0bebd",
+      "subprojects/dxil-spirv/subprojects/dxbc-spirv": "d5b06435fd84843d4c9ee7b3b42d2f3b7b8e3f1a",
+      "subprojects/dxil-spirv/subprojects/dxbc-spirv/submodules/spirv_headers": "c8ad050fcb29e42a2f57d9f59e97488f465c436d",
+      "subprojects/dxil-spirv/third_party/SPIRV-Cross": "4b7bcb7e5cf71015b3299088d22004bfe4e13a5e",
+      "subprojects/dxil-spirv/third_party/SPIRV-Tools": "199cb207b911501ddd76dcddf100a6e21c15ef23",
+      "subprojects/dxil-spirv/third_party/spirv-headers": "c63848ecf2200425511319fd8bf2c17b751e501e"
+    },
+    "patches": [
+      {
+        "path": "patches/01-vkd3d-proton-vkmt-wine-compat.patch",
+        "sha256": "82583b4b9a7ad04631be6575090afdb8806173db568a29dc4fc8305e464ac0ec",
+        "git_apply_args": []
+      },
+      {
+        "path": "patches/02-vkd3d-proton-tls.patch",
+        "sha256": "ee02725c279af42539e14fb4ff930ef57b1a9766bc7c85aa1a4d0ab271c7eaff",
+        "git_apply_args": []
+      },
+      {
+        "path": "patches/03-vkd3d-proton-uefn-sm6.patch",
+        "sha256": "394132f1286468ea79741a146f79f0c58fe7e4a92d7acdd5f10be633848d0d5a",
+        "git_apply_args": []
+      },
+      {
+        "path": "patches/04-vkd3d-proton-uefn-tls-callers.patch",
+        "sha256": "049f37228630f16ab82dfe66d3faf78c0a7afe5e1747dde8f3ae6dc0387103bd",
+        "git_apply_args": ["--unidiff-zero"]
+      }
+    ],
+    "patched_file_sha256": {
+      "libs/vkd3d-common/debug.c": "6280ad5ce12710df9916c2e749c40e9646e4a0bcf1276c09d86e62846aa62ba0",
+      "libs/vkd3d/address_binding_tracker.c": "f1cda5e24cf80133ba762cfd97c198ecb7f0ea56b3d6444ca87a166c859c96c8",
+      "libs/vkd3d/device.c": "7674989260c7cf78a6fc1b6a87e760755f1f3ff4af28cf876bb1053a4e5f0782",
+      "libs/vkd3d/device_vkd3d_ext.c": "747e3747b4d2a749a607d5f09dc981c84b52a8c192890f018d2ed66f10f4ae72",
+      "libs/vkd3d/resource.c": "94530160b3da8a7817cc159e2a1aa296a8f5f879bfa7a36584ae076e2b7ffb37",
+      "libs/vkd3d/shaders/cs_emit_nv_memory_decompression_regions.comp": "33d65ac4de5accd4a0109d84b542fe1eb079f959ecb6b3fe3d5ecc5ad28adec6",
+      "libs/vkd3d/shaders/cs_emit_nv_memory_decompression_workgroups.comp": "7b67918cafeaa076d963d334cc30b0232564f319c60704320175148d41e0dff4",
+      "libs/vkd3d/vkd3d_private.h": "a37f6eb1a522e9a5e23f7d1500204632164042c4987bd92daeb72bf381953876",
+      "libs/vkd3d/vulkan_procs.h": "855de1fd4435d7b043daedaae674b230795a8fc953995a1aa7e737d37314831a",
+      "subprojects/dxil-spirv/debug/logging.cpp": "6e7acd18a76dcac9875d0808c310ffef3f346ec8214d2b6d971298bb4e020980",
+      "subprojects/dxil-spirv/dxil_spirv_c.cpp": "0bc5306942b1da361e61464b9b56626481f3cc5b2c5a93184bd620e729f28344",
+      "subprojects/dxil-spirv/subprojects/dxbc-spirv/util/util_log.cpp": "c4e659bcc7562995727e303400a7a5234bba596203b0b23aa18cb341f01825c6",
+      "subprojects/dxil-spirv/subprojects/dxbc-spirv/util/util_log.h": "3a0dd851ab148a881a1f024b607665fc6cd25c3932fe24de4aa94d92680f9f9f",
+      "subprojects/dxil-spirv/util/thread_local_allocator.cpp": "f2604088d071fca088dc27a31c55076bbe4611b7668066590f8b92570abed684",
+      "subprojects/dxil-spirv/util/vkmt_thread_local.hpp": "1f1fb7c1959a3ae91be04823b8bf6635ded441f29fc051b4ebf7584ac1824f5c"
+    },
+    "expected_top_level_diff": "10 files changed, 217 insertions(+), 41 deletions(-)"
+  },
+  "toolchain": {
+    "directory": ".runtime/build-inputs/vkmt-reconstruction/toolchains/llvm-mingw-20260616-ucrt-macos-universal",
+    "stock_archive": ".runtime/build-inputs/llvm-mingw-20260616-ucrt-macos-universal.tar.xz",
+    "stock_archive_sha256": "2cab02a2e964bd4aae981150a45985d07c657cfa8d244959eb9e2dcc5eedd7b1",
+    "clang_version": "22.1.8",
+    "clang_sha256": "c9b86311ade81d53235c93fafabdf98328d094de344ea9a9038e0dab6695ee9f",
+    "lld_sha256": "1e21e89a256ca587448944e71f357df9ba05df121b899b0e7c4faced5a60760c",
+    "meson_version": "1.12.0",
+    "ninja_version": "1.13.2"
+  },
+  "build": {
+    "source_directory": ".runtime/build-inputs/uefn-sm6-vkd3d/source",
+    "build_directory": ".runtime/build-inputs/uefn-sm6-vkd3d/build64",
+    "output_directory": ".runtime/build-inputs/uefn-sm6-vkd3d/artifacts/candidate-rhi",
+    "meson_options": [
+      "--cross-file", "build-win64.txt",
+      "--buildtype", "release",
+      "--prefix", ".runtime/build-inputs/uefn-sm6-vkd3d/install",
+      "-Denable_tests=false",
+      "-Denable_extras=false",
+      "-Denable_profiling=false",
+      "-Denable_renderdoc=false",
+      "-Denable_descriptor_qa=false",
+      "-Denable_extended_emulation=false",
+      "-Denable_trace=false"
+    ]
+  },
+  "artifacts": {
+    "preserved_rebuild_sha256": {
+      "d3d12.dll": "e826ffd2c4db7d13993d7a2779ad92f419cbec5130b5e21acacc3e1add96a0e9",
+      "d3d12core.dll": "2cc3362b279959106a318c40b34277c25a7e59984d1db0ae32a77bb80b004380",
+      "dxgi.dll": "16af74bca22dfc108e94c52c21d34fe6863aaebe8a9b635385a7523bf7e5b266"
+    },
+    "historical_successful_sha256": {
+      "d3d12.dll": "4ae0bb05b846b07eda09e38ce8c861a8695ff8b7bb524981cf73edd4b9157afc",
+      "d3d12core.dll": "8a7ae7e03e1af4515a929d897e2aa14b5d45e605f95b8cf3642abfc25c3115d4",
+      "dxgi.dll": "16af74bca22dfc108e94c52c21d34fe6863aaebe8a9b635385a7523bf7e5b266"
+    },
+    "byte_reproducibility_note": "The original temporary DLLs no longer exist. Fresh PE outputs embed build timestamps and absolute source paths, so source-equivalent rebuilds do not reproduce the historical d3d12 hashes byte for byte."
+  },
+  "launch_profile": {
+    "rhi": "d3d12",
+    "vkd3d_config": "nodxr",
+    "vkd3d_feature_level": "12_2",
+    "vkd3d_shader_model": "6_6",
+    "editor_argument": "-r.RayTracing=0"
+  },
+  "live_diagnosis": {
+    "diagnostic_msl_array_restrict": {
+      "path": "native/macos26/patches/spirv-cross-msl-array-restrict.patch",
+      "sha256": "1d20ba2997b3cf73275a033b115ddd0bde71ac0c7679ee1253b0f18c097bd34f",
+      "evidence": "logs/msl-array-qualifier-20260913",
+      "source_commit": "6c09849fe88c48eaed08413aa022aaa136a3a057",
+      "source_sha256": "7e479d4c3ec378f851518090678e6c4d17939d53943968a58bc04ef0bc3abb1a",
+      "patched_source_sha256": "ef5d7f13b12c6c2c1a786942a1ff236222f113d5b1f28329a3be57615c19d5ca",
+      "outcome": "All three captured SPIR-V inputs reproduce byte-identical baseline MSL with reconstructed settings. Baselines fail at the original qualifier errors; patched translator outputs each add exactly one __restrict and pass Metal 4.0 library compilation and compute pipeline creation on Apple M3. No GPU dispatch or patched UEFN runtime launch.",
+      "runtime_fix_applied": false,
+      "full_uefn_shaders_tested": true,
+      "installed_moltenvk_source_provenance_verified": false,
+      "promotable": false,
+      "initial_reduced_patch_sha256": "b7173628a56c9b2e2e088c571e03a41f9815a5da7a910b7f6de966cf50d1a360",
+      "full_shader_evidence": "logs/msl-full-shaders-20260913",
+      "capture_evidence": "logs/native-uefn-macos26-20260913-133426-52320"
+    },
+    "baseline_evidence": "logs/native-uefn-macos26-20260913-111728-3232",
+    "symbol_map_evidence": "logs/native-uefn-macos26-20260913-115111-12176",
+    "baseline_seh_evidence": "logs/native-uefn-macos26-20260913-120349-15651",
+    "dispatcher_signal_trampoline": {
+      "symbol": "Dispatch_36",
+      "host_pc": "0x3043605a0",
+      "host_lr": "0x304360394",
+      "offset": "0x5a0",
+      "instruction": "ldr x1, [x1]",
+      "preceded_by": "mov w1, #0x0",
+      "source": "FEXCore/Source/Interface/Core/Dispatcher/Dispatcher.cpp:513-528",
+      "role": "intentional GuestSignal_SIGSEGV trampoline",
+      "disassembly_evidence": "logs/arm64ec-unwind-repro-20260913-124036-32770/runtime.log"
+    },
+    "guest_fault": {
+      "code": "0xc0000005",
+      "access": "execute",
+      "rip": "0x0",
+      "stack_evidence": "logs/native-uefn-macos26-20260913-124434-34192",
+      "return_address": {
+        "module": "d3d12core.dll",
+        "rva": "0x91ee7",
+        "symbol": "d3d12_resource_open_export_kmt+0xf7",
+        "source": "libs/vkd3d/d3dkmt.c:118",
+        "call": "VK_CALL(vkGetMemoryWin32HandleKHR(...))",
+        "procedure_table_offset": "0x6b0",
+        "procedure_value": "0x0"
+      },
+      "additional_stack_values": [
+        "winevulkan.dll+0x48898",
+        "kernelbase.dll+0xedd74"
+      ]
+    },
+    "diagnostic_fex_patch": {
+      "path": "native/macos26/patches/fex-arm64ec-dispatcher-exception.patch",
+      "sha256": "53e2ec674f85b7e78da43721e75c20516afaac20807b1aea05e63f50dbaf9c4d",
+      "candidate_directory": ".runtime/build-inputs/vkmt-reconstruction/candidate/providers-dispatcher",
+      "candidate_sha256": {
+        "xtajit64.dll": "861ba7a22713ae68b8e253a67c1e3dc36b75f79eefb261918b00cb4e70d84eb2",
+        "xtajit.dll": "15960dd6443fe6b47e9d09d45d7a8502ff063a542b6b300201fdbc9e58c3d153"
+      },
+      "focused_reproducer": "logs/arm64ec-unwind-repro-20260913-121708-23852/repro-result.json",
+      "live_evidence": "logs/native-uefn-macos26-20260913-122557-26056",
+      "outcome": "dispatcher signal trampoline is reconstructed as the underlying guest execute-at-null access violation; the guest stack localizes the null call to vkGetMemoryWin32HandleKHR in d3d12_resource_open_export_kmt",
+      "promotable": false
+    },
+    "diagnostic_kmt_guard": {
+      "path": "native/macos26/patches/vkd3d-proton-null-kmt-export-guard.patch",
+      "sha256": "182152e7607577f9ed1e6f815a48774c182863c964d0a607f1c82a64db111821",
+      "candidate_directory": ".runtime/build-inputs/vkmt-reconstruction/candidate/rhi-kmt-guard",
+      "candidate_sha256": {
+        "d3d12.dll": "7a30ecb176ec9c401f36703fa1db777f6ab3bb8357ac947fef4920802297d6d7",
+        "d3d12core.dll": "9e07c0ce10889159fc89a2eef178ed70e6bb7a396fdd0b77b4a1f100b7d029ac",
+        "dxgi.dll": "16af74bca22dfc108e94c52c21d34fe6863aaebe8a9b635385a7523bf7e5b266"
+      },
+      "live_evidence": "logs/native-uefn-macos26-20260913-125959-41193",
+      "outcome": "passed the prior guest-null boundary; later three compute PSOs failed with VK_ERROR_INITIALIZATION_FAILED and UEFN treated the shader compilation failures as fatal",
+      "causality_note": "the guard warning did not appear, so this run does not prove that the guarded branch executed or that the guard alone caused the different path",
+      "moltenvk_diagnostic_evidence": "logs/native-uefn-macos26-20260913-131632-46534",
+      "moltenvk_diagnostic_note": "all three known compute shaders failed with Metal shader library compilation error 3: SSBO descriptor-array reinterpret_cast casts away qualifiers; interrupted after fatal capture for cleanup (exit 130)",
+      "compute_shader_rejection": {
+        "compiler_error": "reinterpret_cast casts away qualifiers",
+        "source_type": "device SSBO *__restrict const __restrict constant[1000000]",
+        "shader_msl_locations": {
+          "97dc00b104a7ae1b": "48:26",
+          "1c1d54d72c30108b": "79:26",
+          "99f6f9ae55f7dc2c": "116:26"
+        },
+        "runtime_fix_applied": false,
+        "owned_processes_stopped": true
+      },
+      "promotable": false
+    }
+  }
+}

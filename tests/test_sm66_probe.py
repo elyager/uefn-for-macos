@@ -1,13 +1,8 @@
-import importlib.util
 from pathlib import Path
 import tempfile
 import unittest
 
-
-MODULE = Path(__file__).resolve().parents[1] / 'scripts/sm66_probe.py'
-spec = importlib.util.spec_from_file_location('sm66_probe', MODULE)
-m = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(m)
+from scripts.translation import sm66_probe as m
 
 
 class ShaderModel66ProbeTests(unittest.TestCase):
