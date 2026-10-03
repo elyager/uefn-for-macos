@@ -265,7 +265,7 @@ reproducible without launching UEFN.
    passed both 1,000-cycle runs and both `cpu-exceptions` control runs. The
    baseline and candidate probes have identical `.text` bytes and source.
 
-The [Wine patch](../macos26/wine-arm64ec-suspend-context.patch) adapts
+The [Wine patch](../macos26/patches/wine-arm64ec-suspend-context.patch) adapts
 [upstream 3b6b0ced](https://github.com/AndreRH/wine/commit/3b6b0cedd984357200d820df590bcfae7f2dc48e)
 to Darwin's `signal_set_full_context` continuation path. Both its PE and Unix
 changes are required. The PE DLL was rebuilt. For the Unix library, the
@@ -295,7 +295,7 @@ Evidence under the ignored `logs/translation-suite/` directory:
 The remaining normal-FEX hang came from a separate FEX JIT omission. Suspension
 checks existed at block entry and before unconditional backward branches, but a
 taken conditional backward branch could loop inside one compiled block forever.
-The [conditional suspension patch](../macos26/fex-arm64ec-conditional-suspend.patch)
+The [conditional suspension patch](../macos26/patches/fex-arm64ec-conditional-suspend.patch)
 adds the same doorbell check before that taken back-edge. The isolated candidate
 uses `providers-suspend/xtajit64.dll`; the WoW64 companion is unchanged.
 

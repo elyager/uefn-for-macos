@@ -120,6 +120,7 @@ static void probe_log_windows(void)
 - (void)uefn_probe_sendEvent:(NSEvent *)event
 {
     NSEventType type = event.type;
+    BOOL key_event = type == NSEventTypeKeyDown || type == NSEventTypeKeyUp;
     if (probe_enabled &&
         (type == NSEventTypeLeftMouseDown || type == NSEventTypeLeftMouseUp ||
          type == NSEventTypeRightMouseDown || type == NSEventTypeRightMouseUp ||
@@ -129,7 +130,7 @@ static void probe_log_windows(void)
         NSWindow *window = event.window;
         NSView *content = window.contentView;
         NSView *hit = nil;
-        if (content && type != NSEventTypeKeyDown && type != NSEventTypeKeyUp)
+        if (content && !key_event)
         {
             NSPoint point = [content convertPoint:event.locationInWindow fromView:nil];
             hit = [content hitTest:point];
@@ -141,7 +142,8 @@ static void probe_log_windows(void)
                 event.locationInWindow.x, event.locationInWindow.y,
                 hit ? NSStringFromClass(hit.class).UTF8String : "none",
                 window.firstResponder ? NSStringFromClass(window.firstResponder.class).UTF8String : "none",
-                event.keyCode, event.charactersIgnoringModifiers.UTF8String ?: "");
+                key_event ? event.keyCode : 0,
+                key_event ? (event.charactersIgnoringModifiers.UTF8String ?: "") : "");
         fflush(stderr);
     }
 

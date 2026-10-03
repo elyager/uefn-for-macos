@@ -34,12 +34,15 @@ final class Manager: NSObject, NSApplicationDelegate {
         let heading = NSTextField(labelWithString: "UEFN on macOS")
         heading.font = .boldSystemFont(ofSize: 24)
         stack.addArrangedSubview(heading)
-        stack.addArrangedSubview(NSTextField(wrappingLabelWithString: "Install or update from a working Fortnite folder. Close UEFN before maintenance. Update preserves previous game files in a backup."))
+        stack.addArrangedSubview(NSTextField(wrappingLabelWithString: "Prepare UEFN from a local Fortnite folder, check the installation, or launch with D3D12. Preparation does not update or repair existing game files. Close UEFN before preparation."))
         let row = NSStackView()
         row.spacing = 8
-        for title in ["Install", "Launch", "Update", "Repair", "View Logs"] {
+        for title in ["Prepare", "Check", "Launch", "View Logs"] {
             let button = NSButton(title: title, target: self, action: #selector(action(_:)))
             button.bezelStyle = .rounded
+            if title == "Prepare" {
+                button.toolTip = "Copies game files into an absent native game folder. Existing files are preserved; this does not repair partial installations."
+            }
             row.addArrangedSubview(button)
             if title != "View Logs" { buttons.append(button) }
         }
@@ -56,7 +59,7 @@ final class Manager: NSObject, NSApplicationDelegate {
         scroll.documentView = output
         stack.addArrangedSubview(scroll)
         scroll.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-        append("Workspace: \(root.path)\n\nBefore a console session, run in the editor:\nValkyrie.SyncModule.EnableURCScratchTransport 0\nConfirm Connect to Platform. URC check-in and clean shutdown remain unresolved.\n")
+        append("Workspace: \(root.path)\n\nARM64/FEX runtime with D3D12. Use Check before Launch. Review logs and the editor to confirm startup and usability.\n")
         window.center()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -81,7 +84,7 @@ final class Manager: NSObject, NSApplicationDelegate {
         guard !busy else { return }
         let commands: [[String]]
         switch title {
-        case "Install", "Update":
+        case "Prepare":
             let panel = NSOpenPanel()
             panel.title = "Choose a working Fortnite folder"
             panel.message = "Select the Fortnite folder containing FortniteGame. Only game files are cloned."
@@ -89,9 +92,10 @@ final class Manager: NSObject, NSApplicationDelegate {
             panel.canChooseFiles = false
             panel.allowsMultipleSelection = false
             guard panel.runModal() == .OK, let source = panel.url else { return }
-            commands = title == "Install" ? [["setup-uefn.sh"], ["install-uefn.sh", "--source", source.path]] : [["repair-uefn.sh", "--source", source.path]]
-        case "Repair": commands = [["setup-uefn.sh"], ["repair-uefn.sh"]]
-        default: commands = [["run-uefn.sh"]]
+            commands = [["run-native-uefn.sh", "--macos", "26", "--prepare", "--source", source.path]]
+        case "Check": commands = [["run-native-uefn.sh", "--macos", "26", "--check"]]
+        case "Launch": commands = [["run-native-uefn.sh", "--macos", "26", "--rhi", "d3d12"]]
+        default: return
         }
         busy = true
         buttons.forEach { $0.isEnabled = false }
@@ -111,7 +115,7 @@ final class Manager: NSObject, NSApplicationDelegate {
                 for command in commands {
                     let process = Process()
                     process.executableURL = URL(fileURLWithPath: "/bin/bash")
-                    process.arguments = [root.appendingPathComponent(command[0]).path] + Array(command.dropFirst())
+                    process.arguments = [root.appendingPathComponent("bin").appendingPathComponent(command[0]).path] + Array(command.dropFirst())
                     process.currentDirectoryURL = root
                     var env = ProcessInfo.processInfo.environment
                     env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
@@ -121,7 +125,7 @@ final class Manager: NSObject, NSApplicationDelegate {
                     let pipe = Pipe()
                     process.standardOutput = pipe
                     process.standardError = pipe
-                    let header = "Running \(command[0])\n"
+                    let header = "Running bin/\(command.joined(separator: " "))\n"
                     try log.write(contentsOf: Data(header.utf8))
                     DispatchQueue.main.async { self.append(header) }
                     try process.run()

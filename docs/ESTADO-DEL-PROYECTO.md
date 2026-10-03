@@ -1,5 +1,11 @@
 # UEFN en macOS: estado y pendientes para retomar
 
+**Referencia actual:** [auditoría integral del 2 de octubre de 2026](AUDITORIA-2026-10-02.md) y [recuperación posterior](RECUPERACION-2026-10-02.md).
+El texto siguiente conserva el diagnóstico histórico del 14 de septiembre.
+Las carpetas de juego del prefijo principal y el snapshot CEF ya se recuperaron
+y verificaron. El nuevo informe separa integridad de archivos, fixes del
+lanzador y verificación pendiente del editor utilizable.
+
 Fecha de revisión: **14 de septiembre de 2026**, zona America/Hermosillo (UTC−7).
 
 ## 1. Resultado actual

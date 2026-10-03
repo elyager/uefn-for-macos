@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 import tempfile
@@ -8,6 +9,122 @@ from scripts.runtime import native_uefn as m
 
 
 class NativeUEFNCandidateTests(unittest.TestCase):
+    def test_editor_idle_check_uses_exact_executable_name(self):
+        result = m.subprocess.CompletedProcess([], 0, stdout=(
+            '100 /usr/bin/python3\n'
+            '101 /tmp/' + m.EDITOR_RELATIVE.name + '.backup\n'
+            '21507 /candidate/Program Files/' + m.EDITOR_RELATIVE.name + '\n'))
+        with mock.patch.object(m.subprocess, 'run', return_value=result) as run:
+            with self.assertRaisesRegex(RuntimeError, 'UEFN editor is running \\(PID 21507\\)'):
+                m.require_editor_idle()
+        self.assertEqual(run.call_args.args[0], ['/bin/ps', '-axo', 'pid=,comm='])
+        result.stdout = '100 /usr/bin/python3\n101 /tmp/' + m.EDITOR_RELATIVE.name + '.backup\n'
+        with mock.patch.object(m.subprocess, 'run', return_value=result):
+            m.require_editor_idle()
+        with mock.patch.object(m.subprocess, 'run', side_effect=OSError('denied')):
+            with self.assertRaisesRegex(RuntimeError, 'Cannot inspect running executables'):
+                m.require_editor_idle()
+
+    def test_native_operation_lock_rejects_overlap_and_releases(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / '.runtime').mkdir()
+            with mock.patch.object(m, 'ROOT', root), \
+                    mock.patch.object(m, 'require_editor_idle') as idle:
+                with m.exclusive_native_operation():
+                    with self.assertRaisesRegex(RuntimeError, 'Another native UEFN operation'):
+                        with m.exclusive_native_operation():
+                            self.fail('overlapping operation entered')
+                idle.side_effect = RuntimeError('editor active')
+                with self.assertRaisesRegex(RuntimeError, 'editor active'):
+                    with m.exclusive_native_operation():
+                        self.fail('operation entered with an active editor')
+                idle.side_effect = None
+                with m.exclusive_native_operation():
+                    pass
+
+    def test_active_editor_blocks_cli_before_prepare_or_launch(self):
+        for options in ([], ['--prepare']):
+            with self.subTest(options=options), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / '.runtime').mkdir()
+                with mock.patch.object(m, 'ROOT', root), \
+                        mock.patch.object(m.sys, 'argv', ['native', '--macos', '26'] + options), \
+                        mock.patch.object(m, 'require_editor_idle',
+                                          side_effect=RuntimeError('UEFN editor is running')), \
+                        mock.patch.object(m, 'prepare') as prepare, \
+                        mock.patch.object(m, 'launch') as launch:
+                    with self.assertRaisesRegex(RuntimeError, 'UEFN editor is running'):
+                        m.main()
+                prepare.assert_not_called()
+                launch.assert_not_called()
+
+    def test_read_only_cli_paths_do_not_lock_or_check_editor_processes(self):
+        for options in (['--check'], ['--dry-run'], ['--prepare', '--dry-run']):
+            with self.subTest(options=options), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                with mock.patch.object(m, 'ROOT', root), \
+                        mock.patch.object(m.sys, 'argv', ['native', '--macos', '26'] + options), \
+                        mock.patch.object(m, 'require_editor_idle') as idle, \
+                        mock.patch.object(m, 'check'), \
+                        mock.patch.object(m, 'prepare'), \
+                        mock.patch.object(m, 'launch', return_value=0):
+                    self.assertEqual(m.main(), 0)
+                idle.assert_not_called()
+                self.assertEqual(list(root.iterdir()), [])
+
+    def test_default_cpu_pins_match_packaged_provider_manifest(self):
+        manifest_path = m.DESTINATION_RUNTIME / 'metadata/SHA256SUMS'
+        if not manifest_path.is_file():
+            self.skipTest('Audited local VKMT package is not installed')
+        manifest = {}
+        for line in manifest_path.read_text().splitlines():
+            if line.strip():
+                sha, relative = line.split(maxsplit=1)
+                manifest[relative.removeprefix('./')] = sha
+        providers = {
+            'xtajit64.dll': 'xtajit64-arm64ec-known-good.dll',
+            'xtajit.dll': 'xtajit-arm64-known-good.dll',
+        }
+        for name, source in providers.items():
+            relatives = (
+                'providers/' + source,
+                'wine/wine-11.12/runtime-providers/' + source,
+                'wine/build-ec/dlls/' + name.removesuffix('.dll') +
+                '/aarch64-windows/' + name,
+            )
+            for relative in relatives:
+                with self.subTest(relative=relative):
+                    self.assertEqual(m.CPU_PROVIDERS[name], manifest[relative])
+                    self.assertEqual(m.sha256(m.DESTINATION_RUNTIME / relative),
+                                     m.CPU_PROVIDERS[name])
+
+    def test_native_check_rejects_changed_cpu_provider(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            prefix = Path(tmp)
+            (prefix / 'system.reg').touch()
+            system32 = prefix / 'drive_c/windows/system32'
+            system32.mkdir(parents=True)
+            expected = {}
+            for name in m.CPU_PROVIDERS:
+                path = system32 / name
+                path.write_bytes(('verified-' + name).encode())
+                expected[name] = m.sha256(path)
+            with mock.patch.object(m, 'PREFIX', prefix), \
+                    mock.patch.object(m, 'CPU_PROVIDERS', expected), \
+                    mock.patch.object(m, 'host_check'), \
+                    mock.patch.object(m, 'provider_check'), \
+                    mock.patch.object(m, 'check_rhi_provider'):
+                for name in expected:
+                    with self.subTest(provider=name):
+                        path = system32 / name
+                        original = path.read_bytes()
+                        path.write_bytes(original + b'-changed')
+                        with self.assertRaisesRegex(RuntimeError,
+                                                    'FEX provider mismatch: ' + name):
+                            m.check()
+                        path.write_bytes(original)
+
     def test_metal_shim_rejects_d3d11_or_missing_library(self):
         with mock.patch.object(m, 'check'):
             with tempfile.TemporaryDirectory() as tmp:
@@ -93,6 +210,98 @@ class NativeUEFNCandidateTests(unittest.TestCase):
             self.assertEqual(
                 (config_root / 'Engine.ini').read_text(),
                 '[ConsoleVariables]\nr.CEFGPUAcceleration=0\n')
+
+    def test_stage_cef_gpu_config_keeps_override_in_console_variables(self):
+        cases = (
+            (
+                '[ConsoleVariables]\nr.Other=1\n[Rendering]\nx=1\n',
+                '[ConsoleVariables]\nr.Other=1\nr.CEFGPUAcceleration=0\n'
+                '[Rendering]\nx=1\n',
+            ),
+            (
+                '[Rendering]\nr.CEFGPUAcceleration=1\n'
+                '[ConsoleVariables]\nr.CEFGPUAcceleration=1\n'
+                '[Other]\nx=1\n',
+                '[Rendering]\nr.CEFGPUAcceleration=1\n'
+                '[ConsoleVariables]\nr.CEFGPUAcceleration=0\n'
+                '[Other]\nx=1\n',
+            ),
+            (
+                '[Rendering]\nr.CEFGPUAcceleration=1\n',
+                '[Rendering]\nr.CEFGPUAcceleration=1\n\n'
+                '[ConsoleVariables]\nr.CEFGPUAcceleration=0\n',
+            ),
+            (
+                '[ConsoleVariables]',
+                '[ConsoleVariables]\nr.CEFGPUAcceleration=0\n',
+            ),
+            (
+                '[ConsoleVariables]\nr.CEFGPUAcceleration=0\n'
+                '[Rendering]\nr.CEFGPUAcceleration=1\n'
+                '[consolevariables]\nr.CEFGPUAcceleration=1\n',
+                '[ConsoleVariables]\nr.CEFGPUAcceleration=0\n'
+                '[Rendering]\nr.CEFGPUAcceleration=1\n'
+                '[consolevariables]\nr.CEFGPUAcceleration=0\n',
+            ),
+        )
+        for original, expected in cases:
+            with self.subTest(original=original), tempfile.TemporaryDirectory() as tmp:
+                config_root = (Path(tmp) / 'drive_c/users/elyager/AppData/Local/'
+                               'UnrealEditorFortnite/Saved/Config/WindowsEditor')
+                config_root.mkdir(parents=True)
+                config_path = config_root / 'Engine.ini'
+                config_path.write_text(original)
+
+                m.stage_cef_gpu_config(Path(tmp))
+                self.assertEqual(config_path.read_text(), expected)
+                m.stage_cef_gpu_config(Path(tmp))
+                self.assertEqual(config_path.read_text(), expected)
+
+    def test_live_d3d12_launch_without_dxmt_records_process_result(self):
+        for exit_code in (0, 5):
+            with self.subTest(exit_code=exit_code), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                prefix = root / 'prefix'
+                system32 = prefix / 'drive_c/windows/system32'
+                system32.mkdir(parents=True)
+                for name in m.CPU_PROVIDERS:
+                    (system32 / name).write_bytes(('cpu-' + name).encode())
+                game = prefix / 'drive_c/Program Files/Epic Games/Fortnite'
+                (game / m.EDITOR_RELATIVE.parent).mkdir(parents=True)
+                provider = root / 'graphics'
+                provider.mkdir()
+                (provider / 'libMoltenVK.dylib').write_bytes(b'moltenvk-fixture')
+                rhi_providers = {}
+                for name in m.RHI_PROVIDER_FILES['d3d12']:
+                    path = provider / name
+                    path.write_bytes(('rhi-' + name).encode())
+                    rhi_providers[name] = path
+                build = root / 'wine/build-ec'
+                with mock.patch.object(m, 'PREFIX', prefix), \
+                        mock.patch.object(m, 'GAME', game), \
+                        mock.patch.object(m, 'PROVIDER', provider), \
+                        mock.patch.object(m, 'LOG_ROOT', root / 'logs'), \
+                        mock.patch.object(m, 'RUNTIME_HOME', root / 'home'), \
+                        mock.patch.object(m, 'check'), \
+                        mock.patch.object(m, 'build_directory', return_value=build), \
+                        mock.patch.object(m, 'check_rhi_provider', return_value=rhi_providers), \
+                        mock.patch.object(m.subprocess, 'run') as run:
+                    run.return_value = m.subprocess.CompletedProcess([], exit_code)
+                    self.assertEqual(m.launch(False), exit_code)
+
+                run.assert_called_once()
+                command = run.call_args.args[0]
+                self.assertEqual(command[:2], [str(build / 'wine'),
+                                              str(game / m.EDITOR_RELATIVE)])
+                self.assertIn('-d3d12', command)
+                self.assertIn('-r.RayTracing=0', command)
+                self.assertNotIn('-d3d11', command)
+                self.assertEqual(run.call_args.kwargs['env']['WINEPREFIX'], str(prefix))
+                report_path, = (root / 'logs').glob('*/startup-result.json')
+                report = json.loads(report_path.read_text())
+                self.assertEqual(report['launcher_exit_code'], exit_code)
+                self.assertEqual(report['launch_attempts'][0]['rhi'], 'd3d12')
+                self.assertFalse(report['editor_startup_verified'])
 
     def test_base_environment_can_override_vkd3d_feature_level(self):
         env = m.base_environment(vkd3d_feature_level='12_2')

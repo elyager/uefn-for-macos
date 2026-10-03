@@ -3,6 +3,7 @@
 import argparse
 import contextlib
 import datetime
+import fcntl
 import json
 import mmap
 import os
@@ -17,7 +18,7 @@ import tempfile
 
 from scripts.runtime.macos26_builder import DESTINATION_RUNTIME, sha256
 from scripts.runtime.macos26_smoke import D3D12_PROVIDER_FILES, validate_receipt
-from scripts.runtime.runtime import ROOT, require
+from scripts.runtime.runtime import ROOT, require, safe_path
 
 
 PREFIX = ROOT / '.runtime/prefixes/vkmt-macos-26'
@@ -68,9 +69,11 @@ EVIDENCE_ENVIRONMENT_KEYS = (
     'WINEDLLPATH',
     'WINEDLLOVERRIDES',
 )
+# Canonical VKMT-1.0 providers pinned by its metadata/SHA256SUMS and
+# scripts/stage-runtime-providers.sh; candidate providers stay opt-in.
 CPU_PROVIDERS = {
-    'xtajit64.dll': '4d148cb181bf97bfde6a91ba1dcd7940d0c8d5b40b0ef17ec5a9afff81724a68',
-    'xtajit.dll': '15960dd6443fe6b47e9d09d45d7a8502ff063a542b6b300201fdbc9e58c3d153',
+    'xtajit64.dll': '0dde3c54ff286553b0592d58057e99f9ef4aca0d86436d1c1fa2e38d3fc14330',
+    'xtajit.dll': 'e030b4d33909d6158bf1a8521f948a4ddde85da8368e2d605ced301ff14ffee1',
 }
 D3D11_PROVIDER_FILES = {
     'd3d11.dll': 'a84cb5adcac826244b4f0cd80846221a9c8a429a9e89905798b51f3683785af4',
@@ -106,6 +109,37 @@ def host_check():
     version = tuple(int(part) for part in platform.mac_ver()[0].split('.')[:2])
     require(version >= (26, 6), 'macOS 26.6+ required')
     validate_receipt(DESTINATION_RUNTIME)
+
+
+def require_editor_idle():
+    try:
+        result = subprocess.run(
+            ['/bin/ps', '-axo', 'pid=,comm='], check=True,
+            capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        raise RuntimeError('Cannot inspect running executables; operation aborted') from None
+    for line in result.stdout.splitlines():
+        fields = line.strip().split(maxsplit=1)
+        if (len(fields) == 2 and fields[0].isdigit() and
+                Path(fields[1]).name == EDITOR_RELATIVE.name):
+            raise RuntimeError('UEFN editor is running (PID ' + fields[0] +
+                               '); close it before native maintenance or another launch')
+
+
+@contextlib.contextmanager
+def exclusive_native_operation():
+    lock = safe_path(ROOT, '.runtime/.native-uefn.lock')
+    require(lock.parent.is_dir(), 'Native runtime directory missing; build it first')
+    with lock.open('a') as stream:
+        try:
+            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError('Another native UEFN operation is running') from None
+        try:
+            require_editor_idle()
+            yield
+        finally:
+            fcntl.flock(stream, fcntl.LOCK_UN)
 
 
 def provider_check():
@@ -339,10 +373,27 @@ def stage_cef_gpu_config(runtime_prefix):
         config_path = config_root / 'Engine.ini'
         text = config_path.read_text() if config_path.is_file() else ''
         replacement = 'r.CEFGPUAcceleration=0'
-        if re.search(r'(?m)^r\.CEFGPUAcceleration\s*=.*$', text):
-            text = re.sub(r'(?m)^r\.CEFGPUAcceleration\s*=.*$', replacement, text)
-        elif re.search(r'(?mi)^\[ConsoleVariables\]\s*$', text):
-            text = text.rstrip('\n') + '\n' + replacement + '\n'
+        sections = list(re.finditer(
+            r'(?mi)^[ \t]*\[ConsoleVariables\][ \t]*(?:\n|$)', text))
+        if sections:
+            # Work backwards so changing a later repeated section preserves
+            # the original offsets of every earlier section header.
+            for section in reversed(sections):
+                next_section = re.search(
+                    r'(?m)^[ \t]*\[[^\]\n]+\]', text[section.end():])
+                end = (section.end() + next_section.start()
+                       if next_section else len(text))
+                values = text[section.end():end]
+                variable = r'(?mi)^[ \t]*r\.CEFGPUAcceleration[ \t]*=.*$'
+                if re.search(variable, values):
+                    values = re.sub(variable, replacement, values)
+                else:
+                    values += ('\n' if values and not values.endswith('\n') else '')
+                    values += replacement + '\n'
+                header = text[:section.end()]
+                if not header.endswith('\n'):
+                    header += '\n'
+                text = header + values + text[end:]
         else:
             prefix = text.rstrip('\n')
             text = (((prefix + '\n\n') if prefix else '') +
@@ -589,6 +640,7 @@ def launch(dry_run, provider_dir=None, rhi='d3d12', retry_d3d11=False,
             '--dxmt cannot be combined with --rhi-provider-dir')
     require(dxmt or dxmt_provider_dir is None,
             '--dxmt-provider-dir requires --dxmt')
+    dxmt_paths = None
     if dxmt:
         dxmt_paths = check_dxmt_provider(dxmt_provider_dir)
         rhi_provider_dir = dxmt_paths['d3d11.dll'].parent
@@ -861,22 +913,24 @@ def main():
             '--metal-shader-shim is only valid when launching UEFN')
     require(not args.dxmt or not (args.prepare or args.check),
             '--dxmt is only valid when launching UEFN')
-    if args.prepare:
-        require(args.cpu_provider_dir is None and args.rhi_provider_dir is None,
-                'Provider override directories are only valid when launching UEFN')
-        prepare(args.source, args.dry_run)
-        return 0
     if args.check:
         require(args.cpu_provider_dir is None and args.rhi_provider_dir is None,
                 'Provider override directories are only valid when launching UEFN')
         check()
         return 0
-    return launch(
-        args.dry_run, args.cpu_provider_dir, args.rhi, args.retry_d3d11,
-        args.sm5, args.force_disable_sm6, args.vkd3d_feature_level,
-        args.vkd3d_shader_model, args.rhi_provider_dir,
-        args.disable_cef_gpu, args.metal_shader_shim, args.dxmt,
-        args.dxmt_provider_dir, args.d3d11_flag)
+    if args.prepare:
+        require(args.cpu_provider_dir is None and args.rhi_provider_dir is None,
+                'Provider override directories are only valid when launching UEFN')
+    with contextlib.nullcontext() if args.dry_run else exclusive_native_operation():
+        if args.prepare:
+            prepare(args.source, args.dry_run)
+            return 0
+        return launch(
+            args.dry_run, args.cpu_provider_dir, args.rhi, args.retry_d3d11,
+            args.sm5, args.force_disable_sm6, args.vkd3d_feature_level,
+            args.vkd3d_shader_model, args.rhi_provider_dir,
+            args.disable_cef_gpu, args.metal_shader_shim, args.dxmt,
+            args.dxmt_provider_dir, args.d3d11_flag)
 
 
 if __name__ == '__main__':

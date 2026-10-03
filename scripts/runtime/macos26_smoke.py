@@ -75,10 +75,16 @@ def run_step(name, command, env, timeout=90):
             'stderr': result.stderr,
         }
     except subprocess.TimeoutExpired as error:
+        stdout = error.stdout or ''
+        stderr = error.stderr or ''
+        if isinstance(stdout, bytes):
+            stdout = stdout.decode('utf-8', errors='replace')
+        if isinstance(stderr, bytes):
+            stderr = stderr.decode('utf-8', errors='replace')
         return {
             'name': name, 'command': [str(value) for value in command],
-            'exit_code': 124, 'stdout': error.stdout or '',
-            'stderr': error.stderr or '', 'error': f'timed out after {timeout} seconds',
+            'exit_code': 124, 'stdout': stdout,
+            'stderr': stderr, 'error': f'timed out after {timeout} seconds',
         }
 
 

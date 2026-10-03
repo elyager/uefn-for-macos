@@ -17,6 +17,7 @@ import sys
 import time
 
 from scripts.runtime import native_uefn as native
+from scripts.candidates import run_madeira_graphics as madeira
 
 
 ARTIFACTS = native.ROOT / '.runtime/build-inputs/uefn-startup-fixes/artifacts'
@@ -35,6 +36,17 @@ def require_path(path, message):
     return path
 
 
+def candidate_loader(runtime, requested):
+    original = runtime / 'wine'
+    if requested is None:
+        return original
+    loader = requested.expanduser().resolve()
+    require_path(loader, 'Candidate bundle loader missing')
+    native.require(digest(loader) == digest(original),
+                   'Bundle loader must be byte-identical to the selected Wine loader')
+    return loader
+
+
 def validate_build_manifest(manifest, runtime):
     native.require(manifest.get('schema_version') == 1,
                    'Unexpected candidate build manifest schema')
@@ -42,6 +54,9 @@ def validate_build_manifest(manifest, runtime):
     unix_ntdll = runtime / 'dlls/ntdll/ntdll.so'
     if manifest.get('scope') == 'Windows ARM64X ntdll only; Unix runtime reused':
         expected_pe = manifest.get('dll_sha256')
+        if manifest.get('unix_ntdll_sha256') is not None:
+            native.require(digest(unix_ntdll) == manifest['unix_ntdll_sha256'],
+                           'Runtime native ntdll does not match the reused Unix manifest')
         kind = 'pe-only'
     else:
         replacement = manifest.get('native_replacement', {})
@@ -73,24 +88,48 @@ def editor_already_running():
             if needle in line and not line.lstrip().startswith(own + ' ')]
 
 
+def validate_madeira_stage(stage_dir, runtime):
+    receipt = madeira.validate_stage(stage_dir)
+    native.require(Path(receipt['runtime']).resolve() == runtime.resolve(),
+                   'Madeira stage does not match the selected runtime')
+    return receipt
+
+
+def stage_madeira_providers(stage_dir, runtime, prefix):
+    receipt = validate_madeira_stage(stage_dir, runtime)
+    system32 = prefix / 'drive_c/windows/system32'
+    native.require(system32.resolve().is_relative_to(prefix.resolve()),
+                   'Candidate system32 directory escapes the isolated prefix')
+    for name in madeira.PE_NAMES:
+        madeira.replace(Path(receipt['prefix']) / 'drive_c/windows/system32' / name,
+                        system32 / name)
+    return receipt
+
+
 def candidate_environment(runtime, prefix, metal_shim, window_probe=None,
-                          window_focus_fix=False):
-    env = native.base_environment('d3d12', '12_2', '6_6', prefix)
-    installed_build = str(native.build_directory())
-    env['WINEBUILDDIR'] = str(runtime)
-    env['DYLD_LIBRARY_PATH'] = env['DYLD_LIBRARY_PATH'].replace(
-        installed_build, str(runtime))
-    inserted = [str(metal_shim)]
+                          window_focus_fix=False, madeira_stage=None, work=None):
+    if madeira_stage is not None:
+        native.require(metal_shim is None, 'Madeira direct Metal cannot load the Vulkan Metal shim')
+        env = madeira.environment(runtime, prefix, work or madeira_stage)
+        inserted = []
+    else:
+        env = native.base_environment('d3d12', '12_2', '6_6', prefix)
+        installed_build = str(native.build_directory())
+        env['WINEBUILDDIR'] = str(runtime)
+        env['DYLD_LIBRARY_PATH'] = env['DYLD_LIBRARY_PATH'].replace(
+            installed_build, str(runtime))
+        inserted = [str(metal_shim)]
+        env['VKD3D_CONFIG'] = 'nodxr'
+        env['MVK_CONFIG_LOG_LEVEL'] = '3'
+        env['WINEDEBUG'] = '-all'
     if window_probe is not None:
         inserted.append(str(window_probe))
         env['UEFN_WINDOW_PROBE'] = '1'
         if window_focus_fix:
             env['UEFN_WINDOW_FOCUS_FIX'] = '1'
-    env['DYLD_INSERT_LIBRARIES'] = ':'.join(inserted)
-    env['VKD3D_CONFIG'] = 'nodxr'
+    if inserted:
+        env['DYLD_INSERT_LIBRARIES'] = ':'.join(inserted)
     env['WINEDLLOVERRIDES'] += ';vcruntime140=n,b'
-    env['MVK_CONFIG_LOG_LEVEL'] = '3'
-    env['WINEDEBUG'] = '-all'
     env['FEX_SILENTLOG'] = '1'
     env.pop('FEX_MULTIBLOCK', None)
     env.pop('FEX_MAXINST', None)
@@ -129,11 +168,15 @@ def copy_editor_logs(prefix, output, started):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--runtime', type=Path, required=True)
+    parser.add_argument('--loader', type=Path,
+                        help='Optional byte-identical Wine copy in a macOS app bundle')
     parser.add_argument('--prefix', type=Path, required=True)
     parser.add_argument('--manifest', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--rhi-provider-dir', type=Path,
                         help='optional candidate D3D12 provider directory')
+    parser.add_argument('--madeira-stage', type=Path,
+                        help='validated private Madeira direct D3D12/Metal stage')
     parser.add_argument('--cpu-provider-dir', type=Path,
                         help='optional candidate FEX provider directory')
     parser.add_argument('--metal-shader-shim', type=Path,
@@ -159,6 +202,7 @@ def main():
         (args.runtime, args.prefix, args.manifest, args.output))
     native.require(runtime != native.build_directory().resolve(),
                    'Use an isolated runtime')
+    loader = candidate_loader(runtime, args.loader)
     native.require(prefix != native.PREFIX.resolve(), 'Use an isolated prefix')
     native.require(not output.exists(), 'Use a new output directory')
     native.require((prefix / 'system.reg').is_file(),
@@ -167,9 +211,17 @@ def main():
     require_path(game / EDITOR_RELATIVE, 'Candidate editor missing')
     ntdll = runtime / 'dlls/ntdll/aarch64-windows/ntdll.dll'
     require_path(ntdll, 'Candidate ARM64X ntdll missing')
-    metal_shim = ((args.metal_shader_shim or METAL_DEPTH)
-                  .expanduser().resolve())
-    require_path(metal_shim, 'Metal shader shim missing')
+    madeira_stage = (args.madeira_stage.expanduser().resolve()
+                     if args.madeira_stage is not None else None)
+    if madeira_stage is not None:
+        native.require(args.rhi_provider_dir is None and args.metal_shader_shim is None,
+                       '--madeira-stage cannot use Vulkan RHI providers or a Metal shader shim')
+        validate_madeira_stage(madeira_stage, runtime)
+        metal_shim = None
+    else:
+        metal_shim = ((args.metal_shader_shim or METAL_DEPTH)
+                      .expanduser().resolve())
+        require_path(metal_shim, 'Metal shader shim missing')
     window_probe = (args.window_probe.expanduser().resolve()
                     if args.window_probe is not None else None)
     if window_probe is not None:
@@ -217,7 +269,12 @@ def main():
     output.mkdir(mode=0o700, parents=True)
     rhi_provider_dir = (args.rhi_provider_dir.expanduser().resolve()
                         if args.rhi_provider_dir is not None else None)
-    native.stage_graphics_provider(prefix, 'd3d12', rhi_provider_dir)
+    if madeira_stage is not None:
+        stage_madeira_providers(madeira_stage, runtime, prefix)
+        for relative in ('home', 'docs', 'cache/metal'):
+            (output / 'madeira-state' / relative).mkdir(parents=True, exist_ok=True)
+    else:
+        native.stage_graphics_provider(prefix, 'd3d12', rhi_provider_dir)
     cpu_provider_dir = (args.cpu_provider_dir.expanduser().resolve()
                         if args.cpu_provider_dir is not None else None)
     if cpu_provider_dir is not None:
@@ -229,26 +286,35 @@ def main():
             source = cpu_provider_dir / name
             require_path(source, 'Candidate CPU provider missing')
             target = system32 / name
+            if target.is_symlink():
+                target.unlink()
             target.write_bytes(source.read_bytes())
             native.require(digest(target) == digest(source),
                            'Candidate CPU provider staging mismatch: ' + name)
     native.stage_cef_gpu_config(prefix)
     env = candidate_environment(runtime, prefix, metal_shim, window_probe,
-                                args.window_focus_fix)
+                                args.window_focus_fix, madeira_stage=madeira_stage,
+                                work=output / 'madeira-state')
     launch_command = command(runtime, prefix, args.project,
                              args.valkyrie_project)
+    launch_command[0] = str(loader)
     launch_started = time.time()
     stamp = datetime.datetime.now(datetime.timezone.utc).isoformat()
     record = {
         'schema_version': 1,
         'started_utc': stamp,
         'runtime': str(runtime),
+        'loader': str(loader),
+        'loader_sha256': digest(loader),
         'prefix': str(prefix),
         'runtime_ntdll_sha256': digest(ntdll),
         'build_manifest': str(manifest_path),
         'build_manifest_kind': manifest_kind,
-        'metal_shader_shim': str(metal_shim),
-        'metal_shader_shim_sha256': digest(metal_shim),
+        'metal_shader_shim': str(metal_shim) if metal_shim else None,
+        'metal_shader_shim_sha256': digest(metal_shim) if metal_shim else None,
+        'graphics_provider': 'Madeira direct Metal' if madeira_stage else 'VKD3D-Proton/MoltenVK',
+        'madeira_stage': str(madeira_stage) if madeira_stage else None,
+        'madeira_stage_sha256': digest(madeira_stage / 'stage.json') if madeira_stage else None,
         'window_probe': str(window_probe) if window_probe else None,
         'window_probe_sha256': digest(window_probe) if window_probe else None,
         'window_focus_fix': args.window_focus_fix,
@@ -264,7 +330,9 @@ def main():
                 env['VKMT_STEAM_BOOTSTRAP_WAKE_RECOVERY'],
         },
         'rhi': 'd3d12',
-        'shader_model': '6_6',
+        'shader_model': None if madeira_stage else '6_6',
+        'feature_level': None if madeira_stage else '12_2',
+        'graphics_capabilities': 'unspecified; inspect runtime startup reports' if madeira_stage else 'configured overrides',
         'cef_gpu_acceleration': False,
         'valkyrie_project': args.valkyrie_project,
         'command': launch_command,

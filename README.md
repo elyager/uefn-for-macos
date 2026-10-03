@@ -1,5 +1,32 @@
 # UEFN on macOS — CLI proof of concept
 
+## Estado actual — 2 de octubre de 2026
+
+**Todavía no se verifica un flujo UEFN plenamente funcional con ARM64/FEX/D3D12.**
+El runtime pasó un smoke D3D12 nuevo en macOS 27. Se recuperaron los archivos del
+prefijo nativo y del candidato CEF mediante clones APFS; los 489 contenedores
+pasaron checksums en ambos destinos. El parche CEF y las correcciones del
+lanzador/diagnóstico están reconstruidos, y los checks de archivos/proveedores pasan.
+
+El Manager recompilado se comprobó en vivo: muestra Prepare, Check, Launch y
+View Logs; Check pasa y Launch rechaza correctamente otro editor activo. La
+primera prueba del editor, con el Mac bloqueado, alcanzó readiness en logs.
+El Mac ya está desbloqueado: la prueba con bundle avanzó hasta readiness y login
+exitoso, pero la ventana principal sigue completamente blanca después de elevarla
+y hacer clic. No se observó selector ni viewport. La prueba terminó al límite
+de 25 minutos; no quedaron procesos del candidato activos y se recuperaron
+16,77 GiB libres de disco.
+Un control separado con Notepad ARM64 verificó menús, texto y teclado en Wine;
+no certifica FEX x64, D3D12 ni CEF. La apertura utilizable de un proyecto sigue
+sin verificar. Una reinstalación completa no se justifica con los daños encontrados.
+
+Read the [complete audit, integrity results, decisions, and ordered next tasks](docs/AUDITORIA-2026-10-02.md)
+and its [machine-readable evidence](docs/audits/2026-10-02-evidence.json), then the
+[recovery results and current verification limits](docs/RECUPERACION-2026-10-02.md).
+The dated findings and experimental commands below are historical. The accepted
+editor route remains ARM64 Wine + FEX + D3D12, without Rosetta, CrossOver, or a
+D3D11 editor fallback.
+
 ## Repository layout
 
 - `config/` contains maintained runtime and translation-suite configuration.
@@ -395,19 +422,19 @@ cd /Users/elyager/projects/uefn-for-macos
 open "build/UEFN Manager.app"
 ```
 
-The native AppKit app adds no dependencies and runs the existing shell scripts:
+The native AppKit app adds no dependencies and runs `bin/run-native-uefn.sh`
+with the pinned native macOS 26 package on this macOS 27 host:
 
 | Button | Behavior |
 | --- | --- |
-| Install | Choose a working Fortnite folder, run setup, then install game files. |
-| Launch | Run the launcher and retain output until it exits. |
-| Update | Choose newer working game files and run repair with that source; the scripts back up the previous installation. This does not download game updates or upgrade Wine. |
-| Repair | Restore missing runtime components through setup, then repair configured settings. Existing damaged wrapper/engine directories are not replaced. |
+| Prepare | Choose a local Fortnite folder and prepare a missing game directory. This does not update or repair an existing partial directory. |
+| Check | Verify the native runtime, selected game files and providers without launching the editor. |
+| Launch | Launch the canonical native prefix with D3D12 and retain output until it exits. |
 | View Logs | Open the checkout's logs folder in Finder. |
 
-Output appears in the window and is saved privately to `logs/manager-<UUID>.log`. The window retains only recent output to bound memory. Operations run off the UI thread, stop on failure, and disable other operation buttons until finished. View Logs remains available. Quit is blocked during an operation; close UEFN normally before quitting the manager after Launch. Existing script locks still enforce runtime ownership across processes.
+Output appears in the window and is saved privately to `logs/manager-<UUID>.log`. The window retains only recent output to bound memory. Operations run off the UI thread, stop on failure, and disable other operation buttons until finished. View Logs remains available. Quit is blocked during an operation; close UEFN normally before quitting the manager after Launch. Prepare and Launch use the native project lock and reject an active editor before provider mutations; Check remains available.
 
-This is a local, ad-hoc signed app tied to the absolute checkout path recorded at build time. The bundle can be moved, but the checkout must remain in place; rebuild after moving the checkout. It is not a standalone installer or notarized distribution. The existing runtime limitations and manual session workaround still apply.
+This is a local, ad-hoc signed app tied to the absolute checkout path recorded at build time. The bundle can be moved, but the checkout must remain in place; rebuild after moving the checkout. It is not a standalone installer or notarized distribution. Launch uses the canonical baseline; the CEF candidate is a separate experiment. The live Manager checks passed, but a usable native editor remains unverified.
 
 Verification: the native executable compiled, the build script passed shell syntax validation, and all 10 existing runtime fixture tests passed. Live UI interactions and button-triggered runtime operations remain unverified. No installation, update, repair, or editor launch was performed during app verification.
 

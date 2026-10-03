@@ -1,0 +1,266 @@
+{
+  "schema_version": 1,
+  "generated_utc": "2026-10-03T05:58:30.116015+00:00",
+  "scope": "Authorized local APFS recovery and launcher/diagnostic fixes after full audit; no reinstall or usability claim.",
+  "clone": {
+    "created_utc": "2026-10-03T05:43:01.427115+00:00",
+    "method": "APFS clone via cp -cRp",
+    "source": "/Users/elyager/projects/uefn-for-macos/.runtime/UEFN.app/Contents/SharedSupport/prefix/drive_c/Program Files/Epic Games/Fortnite",
+    "destination": "/Users/elyager/projects/uefn-for-macos/build/private-candidates/uefn-cef-paint-v3/prefix/drive_c/Program Files/Epic Games/Fortnite",
+    "free_bytes_before": 19284226048,
+    "free_bytes_after": 19276394496,
+    "source_device": 16777232,
+    "destination_device": 16777232
+  },
+  "integrity_before_deliberate_cef_patch": {
+    "created_utc": "2026-10-03T05:44:58.946680+00:00",
+    "source": "/Users/elyager/projects/uefn-for-macos/.runtime/UEFN.app/Contents/SharedSupport/prefix/drive_c/Program Files/Epic Games/Fortnite",
+    "reference": "Full source SHA1 verification from audit 2026-10-02 and byte inventory comparison",
+    "free_bytes_after": 19256471552,
+    "destinations": {
+      "native": {
+        "path": "/Users/elyager/projects/uefn-for-macos/.runtime/prefixes/vkmt-macos-26/drive_c/Program Files/Epic Games/Fortnite",
+        "inventory_file_count": 15426,
+        "inventory_bytes": 108429210473,
+        "inventory_differences": [],
+        "sha1_verified_files": 12571,
+        "sha1_verified_bytes": 108341716693,
+        "sha1_mismatches": [],
+        "usd_json_compared": 108,
+        "usd_json_mismatches": [],
+        "pack_containers_verified": 489,
+        "content_integrity_passed": true,
+        "inventory_exact": true,
+        "metadata_only_difference": []
+      },
+      "cef": {
+        "path": "/Users/elyager/projects/uefn-for-macos/build/private-candidates/uefn-cef-paint-v3/prefix/drive_c/Program Files/Epic Games/Fortnite",
+        "inventory_file_count": 15427,
+        "inventory_bytes": 108429216621,
+        "inventory_differences": [
+          "Engine/DerivedDataCache/Buckets/.DS_Store"
+        ],
+        "sha1_verified_files": 12571,
+        "sha1_verified_bytes": 108341716693,
+        "sha1_mismatches": [],
+        "usd_json_compared": 108,
+        "usd_json_mismatches": [],
+        "pack_containers_verified": 489,
+        "content_integrity_passed": true,
+        "inventory_exact": false,
+        "metadata_only_difference": [
+          "Engine/DerivedDataCache/Buckets/.DS_Store"
+        ]
+      }
+    },
+    "verification_note": "All Epic-manifest content and pack hashes pass for both restored destinations. CEF inventory has one additional 6148-byte Finder .DS_Store file; it was preserved and does not alter installed content. Verification was performed before the deliberate CEF Engine patch."
+  },
+  "cef_patch": {
+    "schema_version": 1,
+    "engine": "/Users/elyager/projects/uefn-for-macos/build/private-candidates/uefn-cef-paint-v3/prefix/drive_c/Program Files/Epic Games/Fortnite/FortniteGame/Binaries/Win64/UnrealEditorFortnite-Engine-Win64-Shipping.dll",
+    "original_sha256": "0c6967c67bfe41e4cfe4d20609db9d5d84a685bc062906bdbc32d2a59840b121",
+    "patched_sha256": "7fe78034fdf8e690bb621b05c54671e3f7e90df6a7a59ba2d239dc5e96fc3d8a",
+    "patched": true,
+    "image_base": "0x180000000",
+    "nocefaccelpaint_string_rva": "0x22984e88",
+    "parser_reference_rva": "0x6bf9571",
+    "parser_call_rva": "0x6bf9578",
+    "cached_flag_rva": "0x2ea8af6c",
+    "store_file_offset": "0x6bf8b7e",
+    "original_store_instruction": "8805e819e927",
+    "patched_store_instruction": "fe05e819e927",
+    "behavior": "force cached nocefaccelpaint flag true"
+  },
+  "engine_after_patch": {
+    "observed_utc": "2026-10-03T05:54:39.873243+00:00",
+    "sha256": {
+      "source": "0c6967c67bfe41e4cfe4d20609db9d5d84a685bc062906bdbc32d2a59840b121",
+      "native": "0c6967c67bfe41e4cfe4d20609db9d5d84a685bc062906bdbc32d2a59840b121",
+      "cef": "7fe78034fdf8e690bb621b05c54671e3f7e90df6a7a59ba2d239dc5e96fc3d8a"
+    },
+    "source_and_native_original_preserved": true
+  },
+  "candidate": {
+    "schema_version": 1,
+    "created_utc": "2026-10-03T05:46:09.311544+00:00",
+    "historical_manifest": "/Users/elyager/projects/uefn-for-macos/build/private-candidates/uefn-cef-paint-v3/candidate-manifest.json",
+    "historical_manifest_sha256": "e3033826d91fded3609bbd5b9c37e65239b731cad1e70ba4ce410f66daed8228",
+    "candidate_root": "/Users/elyager/projects/uefn-for-macos/build/private-candidates/uefn-cef-paint-v3",
+    "constraints": {
+      "host_runtime": "Wine ARM64 with FEX for Windows x64",
+      "editor_renderer": "D3D12",
+      "forbidden": [
+        "Rosetta",
+        "CrossOver",
+        "D3D11 editor fallback"
+      ]
+    },
+    "artifacts": {
+      "runtime_ntdll": {
+        "path": "/Users/elyager/projects/uefn-for-macos/build/private-candidates/uefn-cef-paint-v3/runtime/dlls/ntdll/aarch64-windows/ntdll.dll",
+        "sha256": "28b2fea0cc2103b307b4a0aae0b66ecac78d1fa71974cf019ab7e9b77caeff13"
+      },
+      "runtime_ntdll_unix": {
+        "path": "/Users/elyager/projects/uefn-for-macos/build/private-candidates/uefn-cef-paint-v3/runtime/dlls/ntdll/ntdll.so",
+        "sha256": "3de33d06f06ed6a80e4a497d204f22666e3c2572ca326089fe7ea1d0f9b6791e"
+      },
+      "metal_shader_shim": {
+        "path": "/Users/elyager/projects/uefn-for-macos/build/private-candidates/uefn-cef-paint-v3/metal-restrict-shim/libUEFNMetalRestrict.dylib",
+        "sha256": "f6606172206320564adc192f64784242649183e12995f645afd0c0e2243e6517"
+      },
+      "patched_engine": {
+        "path": "/Users/elyager/projects/uefn-for-macos/build/private-candidates/uefn-cef-paint-v3/prefix/drive_c/Program Files/Epic Games/Fortnite/FortniteGame/Binaries/Win64/UnrealEditorFortnite-Engine-Win64-Shipping.dll",
+        "sha256": "7fe78034fdf8e690bb621b05c54671e3f7e90df6a7a59ba2d239dc5e96fc3d8a"
+      },
+      "cpu-provider": {
+        "xtajit.dll": {
+          "path": "/Users/elyager/projects/uefn-for-macos/build/private-candidates/uefn-cef-paint-v3/cpu-provider/xtajit.dll",
+          "sha256": "15960dd6443fe6b47e9d09d45d7a8502ff063a542b6b300201fdbc9e58c3d153"
+        },
+        "xtajit64.dll": {
+          "path": "/Users/elyager/projects/uefn-for-macos/build/private-candidates/uefn-cef-paint-v3/cpu-provider/xtajit64.dll",
+          "sha256": "861ba7a22713ae68b8e253a67c1e3dc36b75f79eefb261918b00cb4e70d84eb2"
+        }
+      },
+      "rhi-provider": {
+        "d3d12.dll": {
+          "path": "/Users/elyager/projects/uefn-for-macos/build/private-candidates/uefn-cef-paint-v3/rhi-provider/d3d12.dll",
+          "sha256": "7a30ecb176ec9c401f36703fa1db777f6ab3bb8357ac947fef4920802297d6d7"
+        },
+        "d3d12core.dll": {
+          "path": "/Users/elyager/projects/uefn-for-macos/build/private-candidates/uefn-cef-paint-v3/rhi-provider/d3d12core.dll",
+          "sha256": "9e07c0ce10889159fc89a2eef178ed70e6bb7a396fdd0b77b4a1f100b7d029ac"
+        },
+        "dxgi.dll": {
+          "path": "/Users/elyager/projects/uefn-for-macos/build/private-candidates/uefn-cef-paint-v3/rhi-provider/dxgi.dll",
+          "sha256": "f730dcf97d19d45e3a49bc6218815bc48e0cb28f030d0abdd1fe4a2124365e18"
+        }
+      },
+      "window_probe": {
+        "path": "/Users/elyager/projects/uefn-for-macos/logs/recovery-20261002/window-probe/libUEFNWindowProbe.dylib",
+        "sha256": "4df78c7c2f381d56755475b7c94a8ab97789df53fe2a1d91d50fa1ceeea97094"
+      },
+      "runner": {
+        "path": "/Users/elyager/projects/uefn-for-macos/scripts/candidates/run_uefn_sync_config_candidate.py",
+        "sha256": "80760048866582ed36d1804d1007103ff6482d9dd7469e33c320bbba86db9607"
+      }
+    },
+    "cef_receipt": "/Users/elyager/projects/uefn-for-macos/logs/recovery-20261002/cef-paint-receipt/receipt.json",
+    "wine_build_manifest": "/Users/elyager/projects/uefn-for-macos/build/private-candidates/uefn-cef-paint-v3/wine-build/manifest.json",
+    "broken_runtime_symlinks": [],
+    "corrections": [
+      "Historical CPU dispatcher hash transcription error corrected only in this recovery receipt; original snapshot manifest preserved.",
+      "Lost game folder cloned from SHA1-verified source; Engine CEF software-paint patch recreated to expected SHA256.",
+      "Window diagnostic rebuilt from guarded source to avoid invalid AppKit accessors."
+    ],
+    "free_bytes_after_patch": 18445881344,
+    "startup_verified": false
+  },
+  "validation": {
+    "created_utc": "2026-10-03T05:55:37.072504+00:00",
+    "checks": {
+      "native_files_providers": "passed",
+      "translation_suite_inputs": "passed; workload execution not rerun",
+      "python_tests": {
+        "count": 105,
+        "result": "passed",
+        "duration_seconds": 1.417
+      },
+      "swift_typecheck": "passed",
+      "manager_arm64_build": "passed",
+      "manager_signature_verification": "passed",
+      "native_probe_synthetic_events": {
+        "count": 5,
+        "result": "passed"
+      },
+      "maintenance_refusal": "live --prepare refused owned active editor PID21507 before staging; read-only checks remain available"
+    },
+    "live_ui": "pending; computer-control tool reported Mac locked"
+  },
+  "startup_milestones": {
+    "observed_utc": "2026-10-03T05:57:00.434329+00:00",
+    "milestones": [
+      "[2026.10.03-05.51.13:692][  0]LogMetaSound: MetaSound Engine Initialized",
+      "[2026.10.03-05.51.58:026][  0]LogFNTraceBasedDebuggersRuntime: [HandleMessagingInitialized] Engine/Editor bridge is not initialized yet. Binding to the initialization event...",
+      "[2026.10.03-05.51.58:029][  0]LogFNTraceBasedDebuggersRuntime: [HandleMessagingInitialized] Engine/Editor bridge is not initialized yet. Binding to the initialization event...",
+      "[2026.10.03-05.54.46:766][  0]LogValkyrie: FValkyrieFortniteEditor::OnPostEngineInit - Editor is ready."
+    ],
+    "highest_log_frame_counter": 3,
+    "note": "Post-engine-init readiness and frame counters do not prove visible or responsive UI. Mac remains locked; no live input or project usability verification."
+  },
+  "process_provenance_initial": {
+    "observed_utc": "2026-10-03T05:49:48.476204+00:00",
+    "owned_pid": 21507,
+    "sample_exit_code": 0,
+    "header": [
+      "Process:         wine [21507]",
+      "Path:            /Users/*/wine",
+      "Code Type:       ARM64",
+      "Parent Process:  Python [21505]",
+      "Physical footprint:         21.0G",
+      "Physical footprint (peak):  21.0G"
+    ]
+  },
+  "process_provenance_later": {
+    "observed_utc": "2026-10-03T05:56:42.865319+00:00",
+    "owned_pid": 21507,
+    "sample_exit_code": 0,
+    "header": [
+      "Process:         wine [21507]",
+      "Code Type:       ARM64",
+      "Physical footprint:         29.0G",
+      "Physical footprint (peak):  29.1G"
+    ]
+  },
+  "loaded_runtime_paths": {
+    "owned_pid": 21507,
+    "observed_utc": "2026-10-03T05:53:21.975756+00:00",
+    "selected_loaded_files": [
+      "/Users/elyager/projects/uefn-for-macos/.runtime/vkmt-macos-26/graphics/vkd3d-proton-macos-v1.0/libMoltenVK.dylib",
+      "/Users/elyager/projects/uefn-for-macos/build/private-candidates/uefn-cef-paint-v3/metal-restrict-shim/libUEFNMetalRestrict.dylib",
+      "/Users/elyager/projects/uefn-for-macos/build/private-candidates/uefn-cef-paint-v3/runtime/dlls/ntdll/aarch64-windows/ntdll.dll",
+      "/Users/elyager/projects/uefn-for-macos/build/private-candidates/uefn-cef-paint-v3/runtime/dlls/ntdll/libvkmt-macos26-compat.dylib",
+      "/Users/elyager/projects/uefn-for-macos/build/private-candidates/uefn-cef-paint-v3/runtime/dlls/ntdll/ntdll.so",
+      "/Users/elyager/projects/uefn-for-macos/logs/recovery-20261002/window-probe/libUEFNWindowProbe.dylib"
+    ]
+  },
+  "controlled_stop": {
+    "observed_utc": "2026-10-03T05:57:34.932552+00:00",
+    "owned_editor_pid": 21507,
+    "editor_parent_pid": 21505,
+    "verified_descendants": [
+      {
+        "pid": 21507,
+        "ppid": 21505,
+        "executable": "/Users/elyager/projects/uefn-for-macos/build/private-candidates/uefn-cef-paint-v3/prefix/drive_c/Program Files/Epic Games/Fortnite/FortniteGame/Binaries/Win64/UnrealEditorFortnite-Win64-Shipping.exe"
+      }
+    ],
+    "reason": "Mac remains locked; live UI/project interaction unavailable. Stopped owned test after post-engine-init readiness to release measured 29 GiB footprint. Not a startup failure or timeout.",
+    "action": "SIGTERM to exact owned editor PID",
+    "free_bytes_before_stop": 12084801536
+  },
+  "run_result": {
+    "started_utc": "2026-10-03T05:46:27.776098+00:00",
+    "finished_utc": "2026-10-03T05:57:35.611358+00:00",
+    "pid": 21507,
+    "exit_code": -15,
+    "timed_out": false,
+    "startup_verified": false,
+    "verification_note": "Review launcher.log and editor.log. A process reaching CEF or returning zero does not prove a usable or responsive editor UI.",
+    "rhi": "d3d12",
+    "shader_model": "6_6",
+    "cef_gpu_acceleration": false,
+    "duration_seconds": 667.83526
+  },
+  "free_bytes_final": 18474917888,
+  "remaining_ui_blocker": "Mac locked; manual unlock required for Manager, project selector, pixel presentation and input verification.",
+  "changed_source_sha256": {
+    "app/main.swift": "eb083d162f0c48a41ed30d414ec28145b900c54fbd1d20e11aadda2edddeb373",
+    "scripts/runtime/native_uefn.py": "0d84c6b10f85526b5bce560a9e67bb4b64e66df9b1e40430f77a2eec58d1832c",
+    "scripts/runtime/macos26_smoke.py": "9a6441beeaea314c0cbb0e6f022e56f14548ffd0c95ed17de9b073347a88cbd4",
+    "native/macos26/probes/uefn-window-probe.m": "f50e6601687de0341caec920a30b62a948782dbc32cae9b086751b43436797a9",
+    "tests/test_native_uefn.py": "d2abd05cae958412407fe04e513204412d1ca32ea835d8c52a6085de11f61695",
+    "tests/test_macos26_smoke.py": "7145a4d5d189890279aa94bb3ac2eb8e1978311298dddce3005e30c3faf8f6ef"
+  },
+  "owned_test_processes_remaining": []
+}

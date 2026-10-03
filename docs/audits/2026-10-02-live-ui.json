@@ -1,0 +1,231 @@
+{
+  "schema_version": 1,
+  "checked_utc": "2026-10-03T06:37:36.210955+00:00",
+  "scope": "Unlocked Mac live verification after content recovery; no new runtime/provider or renderer implementation",
+  "status": "Recovered content; Manager UI checks pass; UEFN main editor remains blank and unusable in bounded test",
+  "canonical_editor_functionality_verified": false,
+  "experimental_candidate_functionality_verified": false,
+  "manager": {
+    "observed_utc": "2026-10-03T06:04:06.796438+00:00",
+    "manager_bundle": "/Users/elyager/projects/uefn-for-macos/build/UEFN Manager.app",
+    "old_instance_quit_via_ui": true,
+    "rebuilt_instance_opened_via_ui": true,
+    "visible_actions": [
+      "Prepare",
+      "Check",
+      "Launch",
+      "View Logs"
+    ],
+    "check_before_editor": {
+      "result": "Check completed.",
+      "observed_command": "bin/run-native-uefn.sh --macos 26 --check"
+    },
+    "launch_while_candidate_running": {
+      "observed_command": "bin/run-native-uefn.sh --macos 26 --rhi d3d12",
+      "result": "Blocked before launch; exact active UEFN PID26305",
+      "expected_guard": true
+    },
+    "check_while_editor_running": {
+      "result": "Check completed.",
+      "native_files_providers_verified": true
+    },
+    "canonical_editor_usability": "Not proved by GUI routing/guard checks; separate recovered CEF candidate is being tested."
+  },
+  "wine_bundle": {
+    "scope": "Diagnostic macOS bundle identity only; maintained runner and candidate environment unchanged",
+    "bundle": "/Users/elyager/projects/uefn-for-macos/logs/recovery-20261002/ui-bundle/UEFN Native Candidate.app",
+    "bundle_id": "com.elyager.uefn-native-candidate",
+    "loader": "/Users/elyager/projects/uefn-for-macos/logs/recovery-20261002/ui-bundle/UEFN Native Candidate.app/Contents/MacOS/wine",
+    "original_loader": "/Users/elyager/projects/uefn-for-macos/build/private-candidates/uefn-cef-paint-v3/runtime/wine",
+    "sha256": "334122ba9c93fdc9624fe2ef7138ef6c4000b7bb9ab25e7af3e388ba1d9dbd5d",
+    "only_command_change": "argv[0] replaced by byte-identical bundle-local ARM64 Wine loader"
+  },
+  "bundled_run": {
+    "started_utc": "2026-10-03T06:12:17.645928+00:00",
+    "finished_utc": "2026-10-03T06:37:18.286311+00:00",
+    "exit_code": -15,
+    "timed_out": true,
+    "startup_verified": false,
+    "pid": 27591,
+    "rhi": "d3d12",
+    "shader_model": "6_6",
+    "window_focus_fix": false,
+    "runtime_ntdll_sha256": "28b2fea0cc2103b307b4a0aae0b66ecac78d1fa71974cf019ab7e9b77caeff13",
+    "window_probe_sha256": "4df78c7c2f381d56755475b7c94a8ab97789df53fe2a1d91d50fa1ceeea97094",
+    "duration_seconds": 1500.64
+  },
+  "live_ui": {
+    "schema_version": 1,
+    "checked_utc": "2026-10-03T06:21:21.029333+00:00",
+    "user_observation": "Transparent window titled Wine",
+    "computer_control": "cua_repl",
+    "mac_unlocked": true,
+    "bundle_identifier": "com.elyager.uefn-native-candidate",
+    "bundle_loader_changed_only_argv0": true,
+    "uefn_window_title": "Unreal Editor - FortniteGame",
+    "uefn_screenshot": {
+      "observed": true,
+      "width": 720,
+      "height": 370,
+      "mostly_blank": true,
+      "bottom_progress_percent": 73,
+      "bottom_status": "Loading Default Modules for Plugin: MetaHuman"
+    },
+    "editor_functionality_verified": false,
+    "control": {
+      "bundle_identifier": "com.elyager.uefn-gui-probe",
+      "wine_loader_sha256": "334122ba9c93fdc9624fe2ef7138ef6c4000b7bb9ab25e7af3e388ba1d9dbd5d",
+      "notepad_machine": "ARM64",
+      "separate_prefix": true,
+      "prefix_clone_scope": "Windows and registries; no Fortnite or Epic caches",
+      "window_title": "Untitled - Notepad",
+      "visible_menu_and_text": true,
+      "visible_typed_text": "UEFN native GUI controlabc",
+      "keyboard_input_verified": true,
+      "process_exit_code": 0,
+      "limits": "Does not test FEX x64, D3D12 presentation or CEF"
+    },
+    "progress_observations": [
+      {
+        "percent": 73,
+        "plugin": "MetaHuman"
+      },
+      {
+        "percent": 75,
+        "plugin": "Takes",
+        "phase": "Loading PostDefault Modules"
+      },
+      {
+        "percent": 83,
+        "phase": "Loading"
+      },
+      {
+        "percent": 87,
+        "phase": "Loading"
+      },
+      {
+        "percent": 90,
+        "phase": "Logging in",
+        "observed_utc": "2026-10-03T06:27:04.523354+00:00"
+      },
+      {
+        "percent": 90,
+        "phase": "Fetching Creative mode profile"
+      },
+      {
+        "percent": 90,
+        "phase": "Loading PostEngineInit Modules",
+        "plugin": "DynamicUIToolset"
+      }
+    ],
+    "secondary_gui_control": {
+      "target_architecture": "Plain x64 PE Notepad",
+      "visible_typed_text": "X64 GUI control",
+      "input_and_text_paint_verified": true,
+      "process_exit_code": 0,
+      "fex_provenance_verified": false,
+      "reason": "Native sample/vmmap did not identify xtajit/FEX; builtin selection requires separate confirmation",
+      "limits": "Does not certify FEX guest execution or D3D12/CEF"
+    },
+    "engine_ready": {
+      "observed": true,
+      "timestamp_utc": "2026-10-03T06:25:29.066Z",
+      "max_frame_at_readiness": 3,
+      "actual_editor_ui_verified": false
+    },
+    "window_raise_via_cua": {
+      "performed": true,
+      "selector_or_viewport_visible": false
+    },
+    "main_window": {
+      "observed_utc": "2026-10-03T06:31:23.259392+00:00",
+      "title": "Unreal Editor for Fortnite",
+      "screenshot_size": [
+        1286,
+        760
+      ],
+      "content_blank_white": true,
+      "selector_or_viewport_visible": false,
+      "raised_then_clicked_window_via_cua": true,
+      "paint_after_focus_attempt": false,
+      "escape_dismissed_small_blank_untitled_window": true,
+      "main_window_still_white_after_escape": true
+    },
+    "window_probe_limits": "View tree depth 4 and each view.layer only; no recorded WineMetalView/CAMetalLayer does not prove all Metal layers absent.",
+    "runtime_process_memory_gb_samples": [
+      21,
+      26,
+      29,
+      32
+    ],
+    "memory_measurement_unit": "GB as reported by footprint, not byte-normalized GiB",
+    "host_physical_memory_gib": 16,
+    "login": {
+      "success_patterns_observed": true,
+      "timestamp_range_utc": [
+        "2026-10-03T06:27:53Z",
+        "2026-10-03T06:27:55Z"
+      ],
+      "account_and_token_details_excluded": true
+    },
+    "engine_counter": {
+      "max_observed": 968,
+      "wrap_and_advance_observed": true,
+      "presented_frame_proof": false
+    },
+    "final_observation": "Unreal Editor for Fortnite main window remained completely white; selector, viewport and LoreTest usability not verified.",
+    "final_run": {
+      "started_utc": "2026-10-03T06:12:17.645928+00:00",
+      "finished_utc": "2026-10-03T06:37:18.286311+00:00",
+      "exit_code": -15,
+      "timed_out": true,
+      "startup_verified": false,
+      "pid": 27591,
+      "rhi": "d3d12",
+      "shader_model": "6_6",
+      "window_focus_fix": false,
+      "runtime_ntdll_sha256": "28b2fea0cc2103b307b4a0aae0b66ecac78d1fa71974cf019ab7e9b77caeff13",
+      "window_probe_sha256": "4df78c7c2f381d56755475b7c94a8ab97789df53fe2a1d91d50fa1ceeea97094",
+      "duration_seconds": 1500.64
+    },
+    "closing_resources": {
+      "checked_utc": "2026-10-03T06:37:36.210955+00:00",
+      "free_disk_gib": 16.774,
+      "disk_monitor_floor_gib": 6,
+      "monitor_stop_file_present": false
+    }
+  },
+  "resources": {
+    "checked_utc": "2026-10-03T06:37:36.210955+00:00",
+    "free_disk_gib": 16.774,
+    "disk_monitor_floor_gib": 6,
+    "monitor_stop_file_present": false
+  },
+  "historical_focus_workaround": {
+    "run_receipt": "build/private-candidates/uefn-cef-paint-v3/experiments/step3-white-v9-focus-method/run.json",
+    "date": "2026-09-15",
+    "enabled": true,
+    "attempts": 10,
+    "last_active": true,
+    "last_main": true,
+    "last_key": false,
+    "recorded_WineMetalView_lines": 16,
+    "startup_verified": false,
+    "not_established_fix": true
+  },
+  "next_task": "Minimal visible D3D12 color-clear/Present/message-loop test, then correlate UEFN Slate/CEF/swapchain/focus; keep ARM64 Wine/FEX/D3D12 route",
+  "privacy": "Explicitly selected receipts and observations only; no raw engine logs, account identifiers or authentication tokens.",
+  "owned_candidate_control_and_monitor_processes_exited": true,
+  "milestones": {
+    "d3d12_sm6_utc": "2026-10-03T06:15:41.920Z",
+    "engine_ready_utc": "2026-10-03T06:25:29.066Z",
+    "login_success_utc_range": [
+      "2026-10-03T06:27:53Z",
+      "2026-10-03T06:27:55Z"
+    ],
+    "frame_counter_distinct_values": 58,
+    "frame_counter_max": 968,
+    "no_fatal_signature_observed": true,
+    "presented_pixels_verified": false
+  }
+}
