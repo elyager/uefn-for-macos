@@ -1,3 +1,5 @@
+> Registro histórico. Las rutas y comandos de experimentos retirados se conservan como referencias de lo que se hizo; sus artefactos se eliminan durante la limpieza del 3 de octubre de 2026. La selección vigente de Rosetta y Apple Silicon está en [la guía actual](../README.md) y [el registro de limpieza](LIMPIEZA-2026-10-03.md).
+
 # Recuperación local de UEFN — 2 de octubre de 2026
 
 Actualización posterior a la [auditoría completa](AUDITORIA-2026-10-02.md), autorizada por el usuario. Los timestamps de los recibos están en UTC y corresponden al 3 de octubre.
@@ -42,7 +44,7 @@ Con el Mac desbloqueado se cerró la instancia anterior del Manager y se abrió 
 
 ### Primera ejecución con el Mac bloqueado
 
-Se lanzó el candidato CEF recuperado con su Wine ARM64/FEX, proveedores CPU/RHI preservados y probe corregido. Se usó el runner mantenido, el proyecto LoreTest y un límite de 1.500 segundos. No se utilizó Rosetta, CrossOver ni fallback D3D11.
+Se lanzó el candidato CEF recuperado con su Wine ARM64/FEX, proveedores CPU/RHI preservados y probe corregido. Se usó el runner mantenido, el proyecto de ese ensayo y un límite de 1.500 segundos. No se utilizó Rosetta, CrossOver ni fallback D3D11.
 
 Observaciones verificadas durante la prueba:
 
@@ -66,7 +68,7 @@ El splash de esta tercera prueba avanzó del 73 % (MetaHuman) al 75 % (Takes), 8
 
 Después apareció la ventana principal `Unreal Editor for Fortnite`, de 1286 × 760 píxeles, completamente blanca. Se elevó y se hizo clic en ella mediante el control del ordenador; siguió sin selector ni viewport visibles. Escape cerró una ventana pequeña sin título y volvió a mostrar la ventana principal blanca: existe respuesta limitada a entrada, pero no una interfaz utilizable. Las muestras inspeccionadas del probe registraron `key=0`, `main=0` y contenido sin subviews; no registraron `WineMetalView`/`CAMetalLayer`. El probe solo inspecciona vistas hasta profundidad 4 y su propiedad `layer`, no todas las sublayers; esto no prueba la ausencia de toda superficie Metal. El foco y la creación/presentación de la superficie siguen como puntos de diagnóstico, sin causa raíz confirmada. [Observación visual y límites](../logs/recovery-20261002/editor-run-bundled/live-ui-verification.json).
 
-**Resultado final: el editor no fue utilizable durante esta prueba.** El runner alcanzó su límite de 1.500 segundos y terminó su hijo exacto mediante SIGTERM. El recibo registra 1.500,64 segundos, `timed_out: true`, `exit_code: -15` y `startup_verified: false`; el runner devolvió 124. Este cierre por timeout no demuestra un crash ni identifica una causa raíz. La última captura conservaba la ventana principal completamente blanca. No se verificaron el selector utilizable, un viewport ni la apertura de LoreTest. No quedaron procesos del candidato, controles Notepad ni monitor de disco activos. [Recibo final](../logs/recovery-20261002/editor-run-bundled/run.json).
+**Resultado final: el editor no fue utilizable durante esta prueba.** El runner alcanzó su límite de 1.500 segundos y terminó su hijo exacto mediante SIGTERM. El recibo registra 1.500,64 segundos, `timed_out: true`, `exit_code: -15` y `startup_verified: false`; el runner devolvió 124. Este cierre por timeout no demuestra un crash ni identifica una causa raíz. La última captura conservaba la ventana principal completamente blanca. No se verificaron el selector utilizable, un viewport ni la apertura del proyecto de ese ensayo. No quedaron procesos del candidato, controles Notepad ni monitor de disco activos. [Recibo final](../logs/recovery-20261002/editor-run-bundled/run.json).
 
 El workaround de foco ya tuvo un ensayo histórico el 15 de septiembre: `step3-white-v9-focus-method` registró `window_focus_fix: true`, diez intentos con `accepts-key=1`, `active=1`, `main=1` y `key=0`, y 16 registros de `WineMetalView`. Terminó mediante SIGTERM controlado, con `startup_verified: false`. Por tanto, no se presenta el parche de foco como una corrección establecida de la ventana blanca. [Recibo del ensayo](../build/private-candidates/uefn-cef-paint-v3/experiments/step3-white-v9-focus-method/run.json).
 
@@ -97,7 +99,7 @@ La [verificación final con el Mac desbloqueado](audits/2026-10-02-live-ui.json)
 ## Próximo paso
 
 1. La presentación mínima ya se aisló el 3 de octubre: el stack existente dibuja tres bandas RGBA8 y RGB10, con readback exacto e input comprobado en Mac. El candidato Madeira también presenta un clear completo RGB10; los clears parciales siguen fallando. El [ensayo Madeira](MADEIRA-2026-10-03.md) registra implementación, pruebas y límites del nuevo [probe visible](../native/macos26/probes/uefn-visible-present-test.cpp).
-2. El control posterior con CrossOver/Rosetta, solicitado por el usuario, dibujó el selector con UEFN 42.10 y el ejecutable/Engine original idénticos al runtime canónico. El candidato CEF usa otro hash de Engine.dll. La repetición aislada con el Engine original, D3D12 y ARM64/FEX también mostró una ventana negra tras foco e input; terminó a los 11 min 54 s por el umbral de disco de 6 GiB. GameThread/RHIThread esperaban en Wine en la muestra actual. Identificar sus handles, callers guest y señalizadores, y correlacionarlos con swapchain/superficie, Slate y CEF. Verificar viewport y apertura de LoreTest antes de declarar el editor utilizable; los detalles y límites están en el [informe Madeira y control CrossOver](MADEIRA-2026-10-03.md).
+2. El control posterior con CrossOver/Rosetta, solicitado por el usuario, dibujó el selector con UEFN 42.10 y el ejecutable/Engine original idénticos al runtime canónico. El candidato CEF usa otro hash de Engine.dll. La repetición aislada con el Engine original, D3D12 y ARM64/FEX también mostró una ventana negra tras foco e input; terminó a los 11 min 54 s por el umbral de disco de 6 GiB. GameThread/RHIThread esperaban en Wine en la muestra actual. Identificar sus handles, callers guest y señalizadores, y correlacionarlos con swapchain/superficie, Slate y CEF. Verificar viewport y apertura del proyecto de ese ensayo antes de declarar el editor utilizable; los detalles y límites están en el [informe Madeira y control CrossOver](MADEIRA-2026-10-03.md).
 
 Los packs recuperados no explican por sí solos la ventana blanca con login y readiness registrados. No hay evidencia que justifique reinstalarlos como siguiente intento de presentación.
 

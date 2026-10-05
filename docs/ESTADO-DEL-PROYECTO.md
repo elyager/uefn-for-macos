@@ -1,6 +1,8 @@
+> Registro histórico. Las rutas y comandos de experimentos retirados se conservan como referencias de lo que se hizo; sus artefactos se eliminan durante la limpieza del 3 de octubre de 2026. La selección vigente de Rosetta y Apple Silicon está en [la guía actual](../README.md) y [el registro de limpieza](LIMPIEZA-2026-10-03.md).
+
 # UEFN en macOS: estado y pendientes para retomar
 
-**Referencia actual:** [auditoría integral del 2 de octubre de 2026](AUDITORIA-2026-10-02.md) y [recuperación posterior](RECUPERACION-2026-10-02.md).
+**Referencia actual de Apple Silicon:** [avance del 4 de octubre de 2026](AVANCE-APPLE-SILICON-2026-10-04.md): callback FEX corregido, mapa visible confirmado por el usuario y respuesta lenta de la interfaz pendiente de medir. La [auditoría integral del 2 de octubre](AUDITORIA-2026-10-02.md) y la [recuperación posterior](RECUPERACION-2026-10-02.md) conservan el contexto anterior.
 El texto siguiente conserva el diagnóstico histórico del 14 de septiembre.
 Las carpetas de juego del prefijo principal y el snapshot CEF ya se recuperaron
 y verificaron. El nuevo informe separa integridad de archivos, fixes del
@@ -81,7 +83,7 @@ Engine después del parche CEF:
 
 Estos hashes fueron leídos de los recibos; no se recalcularon sobre las bibliotecas instaladas en esta revisión. El manifiesto de ntdll declara explícitamente: `Windows ARM64X ntdll only; Unix runtime reused`.
 
-Argumentos registrados: proyecto `LoreTest.uefnproject`, `-d3d12`, `-r.RayTracing=0`, `-r.CEFGPUAcceleration=0`, `-nohighdpi`, `-nocefaccelpaint` y `--disable-stack-profiler`. El runner fija `VKD3D_CONFIG=nodxr`, feature level `12_2` y shader model `6_6`. También habilita entradas diagnósticas de sincronización; el parche intenta mantener la recuperación específica de Steam desactivada para UEFN.
+Argumentos registrados: archivo `.uefnproject` del ensayo histórico, `-d3d12`, `-r.RayTracing=0`, `-r.CEFGPUAcceleration=0`, `-nohighdpi`, `-nocefaccelpaint` y `--disable-stack-profiler`. El runner fija `VKD3D_CONFIG=nodxr`, feature level `12_2` y shader model `6_6`. También habilita entradas diagnósticas de sincronización; el parche intenta mantener la recuperación específica de Steam desactivada para UEFN.
 
 **No confundir candidatos:** `scripts/candidates/run_uefn_startup_candidate.py` y `.runtime/build-inputs/uefn-startup-fixes/artifacts/manifest.json` preservan el candidato anterior **v5**, con otro conjunto de DLL y shim de reintento de ejecución. No reproducen automáticamente el v3 más reciente de la serie `cef-paint`. Los números de versión pertenecen a series distintas.
 

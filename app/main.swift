@@ -1,9 +1,56 @@
 import AppKit
 
+enum RuntimeProfile: Int, CaseIterable {
+    case rosetta, appleSilicon
+
+    var title: String {
+        switch self {
+        case .rosetta: return "Rosetta"
+        case .appleSilicon: return "Apple Silicon — Experimental"
+        }
+    }
+
+    var launcher: String {
+        self == .rosetta ? "run-uefn.sh" : "run-native-uefn.sh"
+    }
+
+    var description: String {
+        switch self {
+        case .rosetta: return "Sikarugir with D3DMetal. The preserved Rosetta workflow uses D3D12."
+        case .appleSilicon: return "ARM64 Wine + FEX with Madeira D3D12 → Metal. Earlier tests showed a black window; editor usability remains unverified."
+        }
+    }
+
+    func command(for action: String) -> [String]? {
+        switch action {
+        case "Check": return [launcher, "--check"]
+        case "Launch": return [launcher]
+        default: return nil
+        }
+    }
+}
+
+func pruneManagerLogs(in directory: URL, keeping current: URL) throws {
+    let manager = FileManager.default
+    let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey]
+    let entries = try manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys))
+    var previous: [(url: URL, date: Date)] = []
+    for url in entries where url.lastPathComponent != current.lastPathComponent && url.lastPathComponent.hasPrefix("manager-") && url.pathExtension == "log" {
+        let values = try url.resourceValues(forKeys: keys)
+        guard values.isRegularFile == true, values.isSymbolicLink != true else { continue }
+        previous.append((url, values.contentModificationDate ?? .distantPast))
+    }
+    for entry in previous.sorted(by: { $0.date > $1.date }).dropFirst(2) {
+        try manager.removeItem(at: entry.url)
+    }
+}
+
 final class Manager: NSObject, NSApplicationDelegate {
     var window: NSWindow!
     let output = NSTextView()
     let status = NSTextField(labelWithString: "Ready")
+    let profiles = NSPopUpButton(frame: .zero, pullsDown: false)
+    let profileDescription = NSTextField(wrappingLabelWithString: "")
     var buttons: [NSButton] = []
     var busy = false
     let root = URL(fileURLWithPath: Bundle.main.object(forInfoDictionaryKey: "UEFNWorkspace") as? String ?? "")
@@ -34,15 +81,22 @@ final class Manager: NSObject, NSApplicationDelegate {
         let heading = NSTextField(labelWithString: "UEFN on macOS")
         heading.font = .boldSystemFont(ofSize: 24)
         stack.addArrangedSubview(heading)
-        stack.addArrangedSubview(NSTextField(wrappingLabelWithString: "Prepare UEFN from a local Fortnite folder, check the installation, or launch with D3D12. Preparation does not update or repair existing game files. Close UEFN before preparation."))
+        stack.addArrangedSubview(NSTextField(wrappingLabelWithString: "Choose a prepared runtime, check its installation, then launch UEFN with D3D12. Close the editor before switching runtimes."))
+        let selection = NSStackView()
+        selection.spacing = 8
+        selection.addArrangedSubview(NSTextField(labelWithString: "Runtime:"))
+        profiles.addItems(withTitles: RuntimeProfile.allCases.map { $0.title })
+        profiles.target = self
+        profiles.action = #selector(profileChanged(_:))
+        selection.addArrangedSubview(profiles)
+        stack.addArrangedSubview(selection)
+        stack.addArrangedSubview(profileDescription)
+        profileChanged(profiles)
         let row = NSStackView()
         row.spacing = 8
-        for title in ["Prepare", "Check", "Launch", "View Logs"] {
+        for title in ["Check", "Launch", "View Logs"] {
             let button = NSButton(title: title, target: self, action: #selector(action(_:)))
             button.bezelStyle = .rounded
-            if title == "Prepare" {
-                button.toolTip = "Copies game files into an absent native game folder. Existing files are preserved; this does not repair partial installations."
-            }
             row.addArrangedSubview(button)
             if title != "View Logs" { buttons.append(button) }
         }
@@ -53,22 +107,33 @@ final class Manager: NSObject, NSApplicationDelegate {
         scroll.borderType = .bezelBorder
         output.isEditable = false
         output.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        output.textColor = .textColor
+        output.backgroundColor = .textBackgroundColor
         output.autoresizingMask = [.width]
         output.isVerticallyResizable = true
         output.textContainer!.widthTracksTextView = true
         scroll.documentView = output
         stack.addArrangedSubview(scroll)
         scroll.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-        append("Workspace: \(root.path)\n\nARM64/FEX runtime with D3D12. Use Check before Launch. Review logs and the editor to confirm startup and usability.\n")
+        append("Workspace: \(root.path)\n\nUse Check before Launch. Both options retain UEFN 42.30 and D3D12. Review the editor and logs to confirm startup and usability.\n")
         window.center()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
 
     func append(_ text: String) {
-        output.textStorage?.append(NSAttributedString(string: text))
+        output.textStorage?.append(NSAttributedString(string: text, attributes: [
+            .foregroundColor: NSColor.textColor,
+            .font: output.font ?? NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+        ]))
         if output.string.count > 200_000 { output.string = String(output.string.suffix(150_000)) }
         output.scrollToEndOfDocument(nil)
+    }
+
+    @objc func profileChanged(_ sender: NSPopUpButton) {
+        guard let profile = RuntimeProfile(rawValue: sender.indexOfSelectedItem) else { return }
+        profileDescription.stringValue = profile.description
+        status.stringValue = "\(profile.title) ready"
     }
 
     @objc func action(_ sender: NSButton) {
@@ -82,25 +147,14 @@ final class Manager: NSObject, NSApplicationDelegate {
             return
         }
         guard !busy else { return }
-        let commands: [[String]]
-        switch title {
-        case "Prepare":
-            let panel = NSOpenPanel()
-            panel.title = "Choose a working Fortnite folder"
-            panel.message = "Select the Fortnite folder containing FortniteGame. Only game files are cloned."
-            panel.canChooseDirectories = true
-            panel.canChooseFiles = false
-            panel.allowsMultipleSelection = false
-            guard panel.runModal() == .OK, let source = panel.url else { return }
-            commands = [["run-native-uefn.sh", "--macos", "26", "--prepare", "--source", source.path]]
-        case "Check": commands = [["run-native-uefn.sh", "--macos", "26", "--check"]]
-        case "Launch": commands = [["run-native-uefn.sh", "--macos", "26", "--rhi", "d3d12"]]
-        default: return
-        }
+        guard let profile = RuntimeProfile(rawValue: profiles.indexOfSelectedItem),
+              let command = profile.command(for: title) else { return }
+        let commands = [command]
         busy = true
+        profiles.isEnabled = false
         buttons.forEach { $0.isEnabled = false }
-        status.stringValue = "\(title) running…"
-        append("\n— \(title) —\n")
+        status.stringValue = "\(profile.title): \(title) running…"
+        append("\n— \(profile.title): \(title) —\n")
         DispatchQueue.global(qos: .userInitiated).async { [self] in
             var failure: String?
             do {
@@ -111,7 +165,14 @@ final class Manager: NSObject, NSApplicationDelegate {
                     throw NSError(domain: "UEFNManager", code: 1, userInfo: [NSLocalizedDescriptionKey: "Cannot create operation log."])
                 }
                 let log = try FileHandle(forWritingTo: url)
-                defer { try? log.close() }
+                defer {
+                    try? log.close()
+                    do { try pruneManagerLogs(in: logs, keeping: url) }
+                    catch {
+                        let warning = "Cannot prune manager logs: \(error.localizedDescription)\n"
+                        DispatchQueue.main.async { self.append(warning) }
+                    }
+                }
                 for command in commands {
                     let process = Process()
                     process.executableURL = URL(fileURLWithPath: "/bin/bash")
@@ -159,9 +220,10 @@ final class Manager: NSObject, NSApplicationDelegate {
                     if failure != nil { break }
                 }
             } catch { failure = error.localizedDescription }
-            let message = failure ?? (title == "Launch" ? "Launcher exited. Review logs to confirm editor status." : "\(title) completed.")
+            let message = failure ?? (title == "Launch" ? "\(profile.title) launcher exited. Review logs to confirm editor status." : "\(profile.title): \(title) completed.")
             DispatchQueue.main.async {
                 self.busy = false
+                self.profiles.isEnabled = true
                 self.buttons.forEach { $0.isEnabled = true }
                 self.status.stringValue = message
                 self.append(message + "\n")
@@ -173,7 +235,7 @@ final class Manager: NSObject, NSApplicationDelegate {
         guard busy else { return .terminateNow }
         let alert = NSAlert()
         alert.messageText = "An operation is still running"
-        alert.informativeText = "Wait for maintenance to finish, or close UEFN normally before quitting the manager."
+        alert.informativeText = "Wait for the check to finish, or close UEFN normally before quitting the manager."
         alert.runModal()
         return .terminateCancel
     }

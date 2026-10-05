@@ -1,24 +1,18 @@
 {
   "schema_version": 1,
-  "wrapper": ".runtime/UEFN.app",
+  "wrapper": "/Applications/UEFN Rossetta.app",
   "game_directory": "Program Files/Epic Games/Fortnite",
   "editor_executable": "FortniteGame/Binaries/Win64/UnrealEditorFortnite-Win64-Shipping.exe",
-  "launch_arguments": "-d3d12 -nohighdpi",
+  "launch_arguments": "-d3d12 -nohighdpi -ExecCmds=\"Valkyrie.SyncModule.EnableURCScratchTransport 1\"",
   "wrapper_settings": {
-    "D3DMETAL": 1, "WINEMSYNC": 1,
-    "DXMT": 0, "DXVK": 0, "D9VK": 0, "WINEESYNC": 0,
-    "Symlinks In User Folder": 0, "Skip Gecko": 1, "Skip Mono": 1
-  },
-  "archives": {
-    "wrapper": {
-      "url": "https://github.com/Sikarugir-App/Wrapper/releases/download/v1.0/Template-1.0.15.tar.xz",
-      "sha256": "34273bcce885ce5a7fd6937af9ea344bb9961de7d55d6193f7413142e835c8c3",
-      "directory": "Template-1.0.15.app"
-    },
-    "engine": {
-      "url": "https://github.com/Sikarugir-App/Engines/releases/download/v1.0/WS12WineSikarugir10.0_6.tar.xz",
-      "sha256": "9da7ee0cbf386522f3a9906943726d9c3c125dbbd9ab120e3cde80e88d6091b2",
-      "directory": "wswine.bundle"
-    }
+    "D3DMETAL": 1,
+    "WINEMSYNC": 1,
+    "DXMT": 0,
+    "DXVK": 0,
+    "D9VK": 0,
+    "WINEESYNC": 0,
+    "Symlinks In User Folder": 0,
+    "Skip Gecko": 1,
+    "Skip Mono": 1
   }
 }

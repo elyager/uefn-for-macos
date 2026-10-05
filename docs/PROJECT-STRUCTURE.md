@@ -1,4 +1,10 @@
-# Project structure
+# Estructura del proyecto
+
+El proyecto mantiene exactamente dos perfiles de lanzamiento. Los binarios y prefijos privados se conservan preparados; las fuentes de terceros, clones de ensayos y logs anteriores se retiran según el [registro de limpieza](LIMPIEZA-2026-10-03.md).
+
+El wrapper Rosetta completo está instalado en `/Applications/UEFN Rossetta.app`, trasladado desde `.runtime/UEFN.app` a petición del usuario. La configuración del proyecto y su manifiesto privado apuntan a esa misma app; no se conserva una copia duplicada. La app puede abrirse directamente sin Python ni CrossOver y requiere Rosetta de Apple.
+
+Desde el 4 de octubre ambos perfiles comparten los archivos de Fortnite/UEFN de esa app. La carpeta `.runtime/apple-silicon/prefix/drive_c/Program Files/Epic Games/Fortnite` es un enlace a `Contents/SharedSupport/prefix/drive_c/Program Files/Epic Games/Fortnite` dentro del wrapper Rosetta. Los runtimes y el resto de sus prefijos siguen separados. Apple Silicon comprueba que el destino coincida exactamente con la configuración Rosetta y mantiene el rechazo de otros enlaces externos. Su manifiesto declara `shared_game_directory`; `.runtime/shared-game-receipt.json` registra la comparación y el espacio observado.
 
 ```text
 uefn-for-macos/
@@ -7,130 +13,46 @@ uefn-for-macos/
 │   └── main.swift
 ├── bin/
 │   ├── build-app.sh
-│   ├── build-native-runtime.sh
-│   ├── check-dependencies.sh
-│   ├── check-native-runtime.sh
-│   ├── install-uefn.sh
-│   ├── repair-uefn.sh
 │   ├── run-native-uefn.sh
-│   ├── run-uefn.sh
-│   ├── setup-uefn.sh
-│   ├── smoke-native-runtime.sh
-│   └── test-translation.sh
+│   └── run-uefn.sh
 ├── config/
-│   ├── native-runtime-versions.json
-│   ├── translation-suite.json
 │   └── uefn-runtime.json
-├── docs/
-│   ├── ESTADO-DEL-PROYECTO.md
-│   ├── PROJECT-STRUCTURE.md
-│   └── plans/
-│       └── 2026-09-14-uefn-launch-and-memory.md
-├── native/
-│   ├── arm64ec-unwind/
-│   │   ├── dll_loader.c
-│   │   ├── fbx_loader.c
-│   │   ├── kernel32.def
-│   │   ├── ntdll.def
-│   │   └── repro.c
-│   ├── macos26/
-│   │   ├── docs/
-│   │   │   ├── METAL-RESTRICT-SHIM.md
-│   │   │   └── UEFN-SM6-VKD3D.md
-│   │   ├── manifests/
-│   │   │   └── uefn-sm6-vkd3d-manifest.json
-│   │   ├── patches/
-│   │   │   ├── dxvk-moltenvk-compat.patch
-│   │   │   ├── fex-arm64ec-conditional-suspend.patch
-│   │   │   ├── fex-arm64ec-dispatcher-exception.patch
-│   │   │   ├── moltenvk-compute-derivative.patch
-│   │   │   ├── spirv-cross-compute-derivative.patch
-│   │   │   ├── spirv-cross-msl-array-restrict.patch
-│   │   │   ├── vkd3d-proton-null-kmt-export-guard.patch
-│   │   │   ├── vkd3d-proton-shared-handle-guard.patch
-│   │   │   ├── vkd3d-proton-uefn-sm6.patch
-│   │   │   ├── vkd3d-proton-uefn-tls-callers.patch
-│   │   │   ├── wine-arm64ec-suspend-context.patch
-│   │   │   ├── wine-steam-wait-poll-scope.patch
-│   │   │   └── wine-sync-startup-config.patch
-│   │   ├── probes/
-│   │   │   ├── cacheline_probe.c
-│   │   │   ├── d3d12_probe.c
-│   │   │   ├── metal-array-restrict-test.m
-│   │   │   ├── metal-bracket-depth-test.m
-│   │   │   ├── metal_sm66_primitives_probe.m
-│   │   │   ├── metal_spirv_derivative_probe.m
-│   │   │   ├── moltenvk_compute_derivative_probe.c
-│   │   │   ├── sm66_capability_probe.c
-│   │   │   ├── uefn-shared-handle-test.cpp
-│   │   │   ├── uefn-swapchain-test.cpp
-│   │   │   ├── uefn-window-probe.m
-│   │   │   ├── wine-sync-config-test.c
-│   │   │   └── wine-wait-scope-test.c
-│   │   └── shims/
-│   │       ├── cef-once-bridge-test.cpp
-│   │       ├── cef-once-bridge.c
-│   │       ├── metal-array-restrict-shim.m
-│   │       ├── ntdll-exec-retry-test.cpp
-│   │       ├── ntdll-exec-retry.c
-│   │       └── pipe2_compat.c
-│   └── translation-tests/
-│       ├── README.md
-│       ├── compute.hlsl
-│       ├── cpu.c
-│       ├── dxmt.cpp
-│       ├── gpu.cpp
-│       └── suspend.c
 ├── scripts/
 │   ├── __init__.py
-│   ├── candidates/
-│   │   ├── __init__.py
-│   │   ├── build-metal-restrict-shim.sh
-│   │   ├── build-uefn-dxgi.sh
-│   │   ├── build-uefn-exec-retry.sh
-│   │   ├── build-uefn-window-probe.sh
-│   │   ├── build_wine_sync_config.py
-│   │   ├── build_wine_wait_scope.py
-│   │   ├── cef_once_bridge.py
-│   │   ├── patch_uefn_cef_software_paint.py
-│   │   ├── patch_uefn_cef_swiftshader.py
-│   │   ├── probe-sm66-derivative-candidate.sh
-│   │   ├── rebuild-uefn-sm6-vkd3d.sh
-│   │   ├── replace_wine_suspend_function.py
-│   │   ├── run_uefn_startup_candidate.py
-│   │   ├── run_uefn_sync_config_candidate.py
-│   │   ├── sm66_derivative_candidate.py
-│   │   ├── test_wine_sync_config.py
-│   │   └── uefn_sm6_vkd3d.py
-│   ├── reproducers/
-│   │   ├── __init__.py
-│   │   ├── arm64ec_unwind_repro.py
-│   │   └── repro-arm64ec-unwind.sh
-│   ├── runtime/
-│   │   ├── __init__.py
-│   │   ├── macos26_builder.py
-│   │   ├── macos26_smoke.py
-│   │   ├── native_uefn.py
-│   │   ├── native_versions.py
-│   │   └── runtime.py
-│   └── translation/
+│   └── runtime/
 │       ├── __init__.py
-│       ├── probe-sm66-gate.sh
-│       ├── sm66_probe.py
-│       └── translation_suite.py
-├── tests/
-│   ├── test_arm64ec_unwind_repro.py
-│   ├── test_macos26_builder.py
-│   ├── test_native_uefn.py
-│   ├── test_native_versions.py
-│   ├── test_run_uefn_sync_config_candidate.py
-│   ├── test_runtime.py
-│   ├── test_sm66_derivative_candidate.py
-│   ├── test_sm66_probe.py
-│   ├── test_translation_suite.py
-│   └── test_uefn_sm6_vkd3d.py
-├── build/                 # Generated, ignored
-├── logs/                  # Generated, ignored
-├── .runtime/              # Generated/private, ignored
-└── *.sh                   # Temporary root compatibility wrappers
+│       ├── common.py
+│       ├── fex_callback_fix.py
+│       ├── fex_callback_guard.S
+│       ├── native_uefn.py
+│       └── runtime.py
+├── tests/                        # Pruebas de lanzadores y regresión fex_callback/
+├── docs/
+│   ├── AVANCE-APPLE-SILICON-2026-10-04.md
+│   ├── LIMPIEZA-2026-10-03.md
+│   ├── PROJECT-STRUCTURE.md
+│   ├── history/                  # Narrativa, guías y diagnósticos históricos
+│   └── …                         # Auditorías y registros anteriores
+├── .runtime/                     # Privado, fuera de Git
+│   ├── rosetta-manifest.json     # Integridad del wrapper conservado
+│   ├── shared-game-receipt.json  # Comparación y consolidación del juego
+│   └── apple-silicon/
+│       ├── runtime/
+│       ├── prefix/
+│       ├── UEFN Apple Silicon.app/
+│       ├── manifest.json         # Hashes, argumentos y entorno seleccionados
+│       ├── provenance/           # Manifiestos del build de origen
+│       ├── licenses/
+│       └── probes/
+│           └── libUEFNWindowProbe.dylib
+├── build/
+│   └── UEFN Manager.app/         # App generada
+└── logs/                         # Logs privados de arranques y evidencia preservada
+    └── evidence/apple-silicon-20261004/
 ```
+
+`run-uefn.sh` usa el wrapper fijado en `config/uefn-runtime.json`. `run-native-uefn.sh` usa el manifiesto privado de Apple Silicon y comprueba la integridad del snapshot. El Manager solamente elige uno de los dos lanzadores y presenta su salida.
+
+Los documentos históricos pueden mencionar rutas que ya no existen. Se conserva su narrativa y sus resultados; no se mantienen sus herramientas ni variantes como opciones ejecutables.
+
+El [avance de Apple Silicon](AVANCE-APPLE-SILICON-2026-10-04.md) es la entrada vigente para el callback corregido, el mapa visible y la investigación de lentitud. `logs/evidence/apple-silicon-20261004/` conserva logs y recibos fuera de la rotación de `native-*`; sigue siendo privado y no se recupera mediante un clon de Git. El respaldo del proveedor y manifiesto originales está en `.runtime/fex-callback-backup-20261005T020621Z/`.

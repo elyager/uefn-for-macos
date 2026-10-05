@@ -1,0 +1,3 @@
+# Ejecutar UEFN con Wine ARM64, FEX y Madeira
+
+Para abrir MinimalTest, editar y guardar en macOS, se elige Wine ARM64 como runtime, FEX para traducir las instrucciones del editor Windows x64 y Madeira para la ruta gráfica D3D12 hacia Metal. Se acepta la traducción CPU mediante FEX sobre el host ARM64; esta decisión no exige un ejecutable UEFN compilado para ARM64. Se conservan las restricciones previas de no depender de Rosetta ni CrossOver y mantener D3D12 como renderer del editor.

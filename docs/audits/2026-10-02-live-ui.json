@@ -173,7 +173,7 @@
       "wrap_and_advance_observed": true,
       "presented_frame_proof": false
     },
-    "final_observation": "Unreal Editor for Fortnite main window remained completely white; selector, viewport and LoreTest usability not verified.",
+    "final_observation": "Unreal Editor for Fortnite main window remained completely white; selector, viewport and the historical project usability not verified.",
     "final_run": {
       "started_utc": "2026-10-03T06:12:17.645928+00:00",
       "finished_utc": "2026-10-03T06:37:18.286311+00:00",

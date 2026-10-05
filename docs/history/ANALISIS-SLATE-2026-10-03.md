@@ -1,0 +1,17 @@
+> Documento histórico conservado durante la limpieza del 3 de octubre de 2026. Los comandos, políticas y rutas describen el estado del ensayo en su fecha; no son instrucciones vigentes. Los artefactos, logs, fuentes y herramientas de las variantes retiradas se eliminan en esta limpieza. Consulte [la guía actual](../../README.md) y [el registro de limpieza](../LIMPIEZA-2026-10-03.md).
+
+La captura completa terminó a los 772,94 s. Después de crear la ventana principal, 45 observaciones durante 89,06 s mantienen `GFrameCounter=1924`, `GFrameCounterRenderThread=0`, 205 pases de Slate completados, `IsTicking=0` y la misma marca temporal de Slate. GameThread permanece en simulación FEX en las 45 observaciones, con posiciones guardadas que cambian. El primer salto pendiente observable está antes del siguiente tick/dibujo de Slate; la rutina exacta de GameThread que lo retrasa sigue sin resolverse. Evidencia: `task-poll.txt:9` y `task-poll.txt:229`.
+
+La SWindow principal corresponde al HWND `0x2009c`, tiene tamaño 1286×760 y visibilidad almacenada de Wine/Unreal igual a 1. El HWND `0x1200b0`, con tamaño cero y visibilidad 0, es otra ventana. Los tres drawbuffers permanecen desbloqueados. Por tanto, estas lecturas no respaldan una supresión por la visibilidad de la ventana principal ni una espera por un drawbuffer ocupado. No se consultó `IsIconic` ni se verificaron píxeles de la interfaz.
+
+Las dos prioridades de RHIThread están vacías en las 45 lecturas estables. En RenderThread, la prioridad 1 alterna entre vacía (31) y con trabajo (10); se observan 43 etiquetas de cabeza distintas y el contador del render pipe cambia entre 0 y 1. Esto muestra consumo de tareas, sin demostrar la identidad de cada tarea ni la corrección de todos sus avisos. Un evento sin señal en este punto puede ser una espera ociosa normal.
+
+La residencia de GameThread dentro del símbolo nativo exacto `FEXCore::Utils::WritePriorityMutex::Mutex::lock_shared()` cambia entre muestras: 4,5 %, 2,9 %, 4,1 %, 60,5 %, 70,3 % y 58,3 %. La muestra previa a inicialización registró 78,4 %. Es un coste importante de adquisición dentro del proveedor CPU, pero las instrucciones muestreadas incluyen tanto salida exitosa como reintento de LL/SC. No se capturó la dirección del mutex, el LR de su llamada ni su propietario; no se puede distinguir contención, prioridad de escritores, fallos de store-exclusive o recursión. La función se usa para al menos `GuestToHostMap::Lock` y `Context::CodeInvalidationMutex`; las rutas exclusivas están integradas en otras funciones y no tienen un símbolo independiente.
+
+La espera estable previa a inicialización en `Engine+0x20e41fa` utiliza `WaitOnAddress` sobre un byte en `0x1593101d8` hasta que sea cero. Su propietario y productor siguen sin identificar. Terminó antes de las observaciones posteriores a la ventana principal, así que no demuestra el bloqueo persistente investigado. Las direcciones JIT carecen de mapa de huésped; el llamador activo de GameThread sigue desconocido. Los marcos históricos de VCRUNTIME/libxess conservados por FEX tampoco prueban una excepción activa.
+
+Aprendizajes útiles:
+
+- La visibilidad debe relacionarse con el HWND real; la primera ventana observada era secundaria.
+- `FEventPooled` añade una indirección en `+0x10`; comparar directamente sus punteros produce una falsa discrepancia de propietario.
+- Las etiquetas head/tail no bastan para declarar vacía una cola: se validó también head.next con lecturas repetidas y acotadas.

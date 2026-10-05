@@ -1,3 +1,5 @@
+> Registro histórico. Las rutas y comandos de experimentos retirados se conservan como referencias de lo que se hizo; sus artefactos se eliminan durante la limpieza del 3 de octubre de 2026. La selección vigente de Rosetta y Apple Silicon está en [la guía actual](../../README.md) y [el registro de limpieza](../LIMPIEZA-2026-10-03.md).
+
 # Plan para ejecutar UEFN y cargar el proyecto en macOS
 
 Fecha: 14 de septiembre de 2026. Base: `docs/ESTADO-DEL-PROYECTO.md`, parches y notas locales, y documentación oficial consultada para este plan.
@@ -19,7 +21,7 @@ No confundir memoria virtual reservada, RSS residente y footprint. Tampoco sumar
 
 ## 2. Objetivo y límites
 
-Objetivo principal: abrir `LoreTest.uefnproject`, ver y manipular su nivel, guardar, cerrar y reabrir con cambios conservados, dentro de un presupuesto de memoria sostenible para este Mac.
+Objetivo principal: abrir `MinimalTest.uefnproject`, ver y manipular su nivel, guardar, cerrar y reabrir con cambios conservados, dentro de un presupuesto de memoria sostenible para este Mac.
 
 - Mantener Wine ARM64 + FEX para Windows x64 + D3D12/VKD3D + MoltenVK/Metal.
 - Sin Rosetta, CrossOver ni fallback del editor a D3D11.
@@ -47,7 +49,7 @@ Prerequisito breve para poder investigar memoria sin perder el estado actual.
 2. Recoger una serie temporal ligera cada 10 segundos: PID y rol, RSS, CPU, footprint cuando esté disponible, compresión, swap y presión del sistema. Usar herramientas integradas como `ps`, `vm_stat` y `vmmap -summary`; reservar las capturas más costosas para hitos. Registrar unidades y no sumar memoria compartida de varios procesos como un total físico exacto.
 3. Separar editor, Wine/FEX, CEF, compiladores de shaders y servicios auxiliares. Identificar bibliotecas realmente cargadas; las rutas del recibo no prueban por sí solas la procedencia del proceso vivo.
 4. Marcar con hora los hitos: arranque, autenticación, inicialización, selector, solicitud de apertura, 0 %, nivel visible y cierre. Tomar snapshots de memoria antes y después de cada crecimiento grande.
-5. Probar primero el selector sin abrir proyecto, después un proyecto mínimo y finalmente una copia de trabajo de `LoreTest`, si el candidato permite llegar a esas etapas. No borrar cachés existentes: distinguir primera ejecución del candidato de reinicio con caché caliente y describir qué cachés están realmente frías.
+5. Probar primero el selector sin abrir proyecto y después una copia de trabajo de `MinimalTest`, si el candidato permite llegar a esas etapas. No borrar cachés existentes: distinguir primera ejecución del candidato de reinicio con caché caliente y describir qué cachés están realmente frías.
 6. Usar inicialmente una ventana máxima de observación de 30 minutos, ajustable por progreso verificable: el histórico ya tarda unos 820 segundos solo en inicializar. No esperar a agotar ese plazo si el sistema deja de responder. Ante presión roja persistente, swap creciendo rápidamente y pérdida de respuesta, capturar evidencia y cerrar de forma controlada la instancia verificada. Un timeout no es un crash.
 7. Si se dispone de Windows, comparar la misma versión, proyecto, ajustes y estado de caché. Registrar RAM y memoria GPU por separado; esa comparación orienta, pero las métricas de ambos sistemas no son idénticas. Su ausencia no bloquea el diagnóstico local.
 
@@ -72,7 +74,7 @@ Aplicar solo la rama respaldada por el paso 1, de menor a mayor complejidad:
 | Varias instancias o auxiliares retenidos | Relacionar procesos con cada ejecución y comprobar su cierre | Corregir ciclo de vida del launcher y de los procesos que inicia. |
 | Buffers reserved → committed | Instrumentar creación/liberación, bytes vivos y pico; correlacionar con footprint | Corregir duplicados o retenciones; evaluar un ajuste soportado del subsistema solicitante antes de alterar el backend. |
 | Compilación de shaders/PSO | Correlacionar pico con compiladores y comparar caché caliente | Conservar cachés compatibles y probar concurrencia menor si existe un control soportado; medir el coste en tiempo. |
-| Recursos de proyecto/texturas | Comparar proyecto mínimo con LoreTest y observar asignaciones | Probar calidad o streaming mediante controles soportados en una copia, verificando contenido y renderer. |
+| Recursos de proyecto/texturas | Medir los recursos de MinimalTest y observar asignaciones | Probar calidad o streaming mediante controles soportados en una copia, verificando contenido y renderer. |
 | CEF/pintado software | Medir auxiliares y vida útil de superficies; repetir apertura/cierre de paneles | Corregir acumulación de superficies o procesos y verificar entrega de píxeles. |
 | FEX/Wine o sincronización | Correlacionar crecimiento de regiones/threads con muestras y logs | Crear un reproducer y corregir la retención o bucle concreto. |
 
@@ -88,11 +90,11 @@ El fallback committed es una prioridad de investigación, no una causa raíz dem
 2. Capturar varias muestras breves separadas en el tiempo de GameThread, RenderThread y CEF. Distinguir trabajo lento, I/O/red, compilación, espera entre threads y desaparición de un thread.
 3. Tratar el 0 % y el rectángulo negro como síntomas separados hasta demostrar una relación. Comprobar si el diálogo está esperando una respuesta que no se pinta.
 4. Según evidencia: reparar espera/suspensión ARM64EC, entrega de píxeles software CEF, error de proyecto o servicio. Mantener desactivado el profiler según la receta; no reintroducir el shim experimental de retry sin una prueba que lo justifique.
-5. Si falla solo LoreTest, aislar la diferencia mínima en una copia del proyecto. Si falla también el mínimo, concentrarse en runtime/editor.
+5. Si el fallo aparece al abrir MinimalTest, aislarlo en una copia del proyecto. Si aparece también antes de abrir el proyecto, concentrarse en runtime/editor.
 
 **Entrega:** causa localizada, reproducer cuando sea viable y corrección acotada.
 
-**Criterio de salida:** nivel de LoreTest abierto y viewport interactivo observado; paneles y diálogos legibles. Un porcentaje que avance no basta.
+**Criterio de salida:** nivel de MinimalTest abierto y viewport interactivo observado; paneles y diálogos legibles. Un porcentaje que avance no basta.
 
 ### Paso 4 — Verificar gráficos, shaders y sincronización (P1)
 
@@ -106,7 +108,7 @@ El fallback committed es una prioridad de investigación, no una causa raíz dem
 
 ### Paso 5 — Completar el flujo de proyecto (P1)
 
-1. Sobre una copia de trabajo: abrir LoreTest, modificar un objeto, compilar Verse, guardar y cerrar limpiamente.
+1. Sobre una copia de trabajo: abrir MinimalTest, modificar un objeto, compilar Verse, guardar y cerrar limpiamente.
 2. Reabrir y verificar que los cambios persisten. Repetir el ciclo tres veces y mantener una sesión de edición de al menos 30 minutos con medición de memoria.
 3. Ejecutar validación del proyecto. Después comprobar URC y sesión Fortnite/PS5 como pruebas separadas; preparar cualquier envío remoto y ejecutarlo solo con autorización para esa acción.
 4. No trasladar resultados históricos de Intel/Rosetta a esta ruta ARM64. Si falla un servicio externo, separar ese resultado del estado del editor local.

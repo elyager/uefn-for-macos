@@ -1,3 +1,5 @@
+> Registro histórico. Las rutas y comandos de experimentos retirados se conservan como referencias de lo que se hizo; sus artefactos se eliminan durante la limpieza del 3 de octubre de 2026. La selección vigente de Rosetta y Apple Silicon está en [la guía actual](../../README.md) y [el registro de limpieza](../LIMPIEZA-2026-10-03.md).
+
 # Rosetta UEFN A/B/C/D experiment
 
 This track compares isolated copies of the known-working Intel Sikarugir

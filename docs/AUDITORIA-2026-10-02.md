@@ -1,3 +1,5 @@
+> Registro histórico. Las rutas y comandos de experimentos retirados se conservan como referencias de lo que se hizo; sus artefactos se eliminan durante la limpieza del 3 de octubre de 2026. La selección vigente de Rosetta y Apple Silicon está en [la guía actual](../README.md) y [el registro de limpieza](LIMPIEZA-2026-10-03.md).
+
 # Auditoría integral de UEFN para macOS
 
 **Actualización posterior:** las carpetas ausentes y el parche CEF se recuperaron después de esta auditoría. Los resultados, fixes y límites de la nueva prueba están en [Recuperación local de UEFN](RECUPERACION-2026-10-02.md). Los hallazgos siguientes conservan el estado observado al comenzar la revisión.
@@ -83,7 +85,7 @@ Aunque las carpetas se llamen `macos26`, el launcher acepta sistemas posteriores
 
 `du` reportó aproximadamente 473 G en `.runtime`, 9,9 G en `logs` y 6,8 G en `build`. Dentro de `.runtime`: 209 G en prefijos, 103 G en el wrapper histórico, 103 G en el experimento Rosetta, 31 G en la suite y 18 G en inputs de build. **No sumar esas cifras como espacio físico recuperable:** las copias APFS pueden compartir bloques. No se calculó cuánto liberaría eliminar cada copia, y no se recomienda hacerlo antes de recuperar y verificar una base canónica.
 
-Los proyectos de usuario y estado de cuenta no son contenido de los manifiestos de instalación. Esta auditoría no demuestra la integridad semántica de `LoreTest` ni permite borrar sus datos por considerarlos duplicados del juego.
+Los proyectos de usuario y estado de cuenta no son contenido de los manifiestos de instalación. Esta auditoría no demuestra la integridad semántica del proyecto de ese ensayo ni permite borrar sus datos por considerarlos duplicados del juego.
 
 ## 5. Integridad de UEFN/Fortnite y packs
 
@@ -205,7 +207,7 @@ Las primeras pruebas sufrieron restricciones del entorno: escritura en `logs/` y
 | 10 sep | Wine ARM64, FEX x64, Vulkan y D3D12 offscreen | No demuestra editor usable |
 | 11 sep | Reconstrucción FEX/toolchain; correcciones TEB/registros; pruebas reales de Engine CRC/SHA1/RSA | No recuperación exacta del historial privado original |
 | 13 sep | D3D12/SM6, shaders, Verse, login Epic, init del motor y swapchain | Editor blanco; GameThread ausente en muestras tardías; causa sin cerrar |
-| 14 sep | CEF software-paint: selector de proyectos, intento de abrir LoreTest | Usuario confirmó UI colgada a 0 % y región negra; timeout 1.800 s |
+| 14 sep | CEF software-paint: selector de proyectos, intento de abrir el proyecto de ese ensayo | Usuario confirmó UI colgada a 0 % y región negra; timeout 1.800 s |
 | 15 sep | Preservación CEF; ensayos white/SwiftShader/focus alcanzaron init | Todos conservan startup no verificado; el juego de ese snapshot ya no está |
 | 15 sep | Fix FEX de suspensión en saltos condicionales: 10.000 ciclos sintéticos y controles CPU/D3D12 | Integración UEFN no verificada; problemas de inicialización de prefijo |
 | 2 oct | Auditoría de packs/runtime, smoke D3D12 actual y verificación Manager | Ningún flujo de proyecto completo nuevo |
