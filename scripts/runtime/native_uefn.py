@@ -84,13 +84,17 @@ class NativeRuntime:
 
     def command(self, project=None):
         selected = self.manifest.get('project') if project is None else project
-        if selected and not selected.startswith('Z:'):
-            path = Path(selected).expanduser().resolve()
+        if selected:
+            if selected.startswith('Z:'):
+                path = Path(selected[2:].replace('\\', '/'))
+                require(path.is_absolute(), 'Expected an absolute macOS project path on Wine Z:')
+            else:
+                path = Path(selected).expanduser().resolve()
+                selected = 'Z:' + str(path).replace('/', '\\')
             require(path.is_file(), 'Project file missing: ' + str(path))
-            selected = 'Z:' + str(path).replace('/', '\\')
         return [str(self.loader), str(self.editor)] + ([selected] if selected else []) + self.manifest['arguments']
 
-    def environment(self, work):
+    def environment(self, work, *, window_probe=True, dll_logging=True):
         runtime = self.runtime
         env = {
             'PATH': '/usr/bin:/bin:/usr/sbin:/sbin', 'HOME': str(work / 'home'),
@@ -106,17 +110,28 @@ class NativeRuntime:
             'MTL_SHADER_CACHE_DIR': str(work / 'cache/metal'),
             **self.manifest['environment'],
         }
-        env['DYLD_INSERT_LIBRARIES'] = str(self.base / 'probes/libUEFNWindowProbe.dylib')
-        env['UEFN_WINDOW_PROBE'] = '1'
+        if window_probe:
+            env['DYLD_INSERT_LIBRARIES'] = str(self.base / 'probes/libUEFNWindowProbe.dylib')
+            env['UEFN_WINDOW_PROBE'] = '1'
+        else:
+            env.pop('DYLD_INSERT_LIBRARIES', None)
+            env.pop('UEFN_WINDOW_PROBE', None)
+        if not dll_logging:
+            env['WINEDEBUG'] = '-loaddll'
         return env
 
-    def launch(self, project=None, timeout=1500, dry=False):
+    def launch(self, project=None, timeout=1500, dry=False, *, window_probe=True, dll_logging=True):
         self.check()
         command = self.command(project)
+        work = self.base / 'state'
+        env = self.environment(work, window_probe=window_probe, dll_logging=dll_logging)
+        diagnostics = {key: env.get(key) for key in (
+            'DYLD_INSERT_LIBRARIES', 'UEFN_WINDOW_PROBE', 'WINEDEBUG',
+            'VKMT_WOW64_SYNC_METRICS', 'MADEIRA_FRAME_STATS', 'FEX_SILENTLOG')}
         if dry:
             print(json.dumps({'option': 'Apple Silicon — Experimental', 'command': command,
                               'graphics_path': self.manifest['graphics_path'],
-                              'environment': self.environment(self.base / 'state')}, indent=2))
+                              'environment': env, 'diagnostics': diagnostics}, indent=2))
             return 0
         with exclusive_operation(ROOT):
             require(shutil.disk_usage(self.base).free >= MINIMUM_FREE_BYTES,
@@ -124,12 +139,11 @@ class NativeRuntime:
             stamp = datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
             output = ROOT / 'logs' / ('native-' + stamp)
             output.mkdir(parents=True, mode=0o700)
-            work = self.base / 'state'
             for relative in ('home', 'docs', 'cache/metal'):
                 (work / relative).mkdir(parents=True, exist_ok=True)
-            env = self.environment(work)
             record = {'schema_version': 1, 'option': 'apple-silicon', 'command': command,
                       'started_utc': stamp, 'startup_verified': False,
+                      'diagnostics': diagnostics,
                       'profile_manifest_sha256': digest(self.base / 'manifest.json')}
             started = time.monotonic()
             stopped = None
@@ -188,15 +202,18 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true')
     parser.add_argument('--dry-run', action='store_true')
-    parser.add_argument('--project', help='Optional .uefnproject path; defaults to MinimalTest')
+    parser.add_argument('--project', help='Optional .uefnproject path; defaults to the prepared profile project')
     parser.add_argument('--timeout', type=int, default=1500)
+    parser.add_argument('--no-window-probe', action='store_true', help='Disable the Cocoa window/input observer')
+    parser.add_argument('--no-dll-logging', action='store_true', help='Disable the Wine loaddll trace channel')
     args = parser.parse_args(argv)
     require(args.timeout > 0, 'Timeout must be positive')
     runtime = NativeRuntime()
     if args.check:
         runtime.check()
         return 0
-    return runtime.launch(args.project, args.timeout, args.dry_run)
+    return runtime.launch(args.project, args.timeout, args.dry_run,
+                          window_probe=not args.no_window_probe, dll_logging=not args.no_dll_logging)
 
 
 if __name__ == '__main__':

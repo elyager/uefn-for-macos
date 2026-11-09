@@ -1,3 +1,5 @@
+from contextlib import redirect_stdout
+import io
 import json
 from pathlib import Path
 import signal
@@ -26,10 +28,12 @@ class NativeTests(unittest.TestCase):
         self.loader.chmod(0o700)
         self.engine = prefix / 'engine.dll'
         self.engine.write_bytes(b'original-engine')
+        self.project = self.base / 'MinimalTest.uefnproject'
+        self.project.touch()
         self.manifest = {
             'schema_version': 1, 'minimum_macos': '27.0', 'graphics_path': 'D3D12 -> Madeira -> Metal',
             'engine_variant': 'original', 'runtime': 'runtime', 'prefix': 'prefix', 'loader': 'runtime/wine',
-            'editor': 'prefix/engine.dll', 'project': r'Z:\Projects\MinimalTest.uefnproject',
+            'editor': 'prefix/engine.dll', 'project': 'Z:' + str(self.project).replace('/', '\\'),
             'arguments': ['-d3d12', '-nocefaccelpaint', '--disable-stack-profiler'],
             'environment': {'FEX_TSOENABLED': '0'}, 'arm64_macho': ['runtime/wine'],
             'critical_files': {'runtime/wine': common.digest(self.loader), 'prefix/engine.dll': common.digest(self.engine)},
@@ -145,6 +149,58 @@ class NativeTests(unittest.TestCase):
         self.assertEqual(env['WINEPREFIX'], str(self.base / 'prefix'))
         self.assertEqual(env['DYLD_INSERT_LIBRARIES'], str(self.base / 'probes/libUEFNWindowProbe.dylib'))
 
+    def test_diagnostic_switches_are_independent_and_override_injection(self):
+        self.manifest['environment'].update({'DYLD_INSERT_LIBRARIES': '/manifest-probe',
+                                             'UEFN_WINDOW_PROBE': '1'})
+        self.save()
+        instance = native.NativeRuntime(self.base)
+        for window_probe in (True, False):
+            for dll_logging in (True, False):
+                with self.subTest(window_probe=window_probe, dll_logging=dll_logging), \
+                     patch.dict('os.environ', {'DYLD_INSERT_LIBRARIES': '/shell-probe',
+                                               'UEFN_WINDOW_PROBE': '1', 'WINEDEBUG': '+all'}):
+                    env = instance.environment(self.base / 'state', window_probe=window_probe,
+                                               dll_logging=dll_logging)
+                    self.assertEqual(env['WINEDEBUG'], '+loaddll' if dll_logging else '-loaddll')
+                    if window_probe:
+                        self.assertEqual(env['DYLD_INSERT_LIBRARIES'],
+                                         str(self.base / 'probes/libUEFNWindowProbe.dylib'))
+                        self.assertEqual(env['UEFN_WINDOW_PROBE'], '1')
+                    else:
+                        self.assertNotIn('DYLD_INSERT_LIBRARIES', env)
+                        self.assertNotIn('UEFN_WINDOW_PROBE', env)
+                    self.assertEqual(env['FEX_TSOENABLED'], '0')
+                    self.assertEqual(env['WINEPREFIX'], str(self.base / 'prefix'))
+
+    def test_cli_propagates_diagnostic_switches_and_preserves_defaults(self):
+        for flags, window_probe, dll_logging in (
+                ([], True, True), (['--no-window-probe'], False, True),
+                (['--no-dll-logging'], True, False),
+                (['--no-window-probe', '--no-dll-logging'], False, False)):
+            with self.subTest(flags=flags), patch.object(native, 'NativeRuntime') as runtime:
+                runtime.return_value.launch.return_value = 0
+                self.assertEqual(native.main(['--dry-run', '--timeout', '3600'] + flags), 0)
+                runtime.return_value.launch.assert_called_once_with(
+                    None, 3600, True, window_probe=window_probe, dll_logging=dll_logging)
+
+    def test_launch_receipt_records_effective_diagnostic_environment(self):
+        instance = native.NativeRuntime(self.base)
+        child = Mock(pid=123, poll=Mock(return_value=0), wait=Mock(return_value=0))
+        with patch.object(instance, 'check'), patch.object(native, 'ROOT', self.base), \
+             patch.object(native, 'exclusive_operation'), \
+             patch.object(native.shutil, 'disk_usage', return_value=SimpleNamespace(free=10 * 1024 ** 3)), \
+             patch.object(native.subprocess, 'Popen', return_value=child) as launch, \
+             patch.object(native.subprocess, 'run'), redirect_stdout(io.StringIO()):
+            self.assertEqual(instance.launch(window_probe=False, dll_logging=False), 0)
+        receipt = json.loads(next((self.base / 'logs').glob('native-*/run.json')).read_text())
+        env = launch.call_args.kwargs['env']
+        self.assertNotIn('DYLD_INSERT_LIBRARIES', env)
+        self.assertNotIn('UEFN_WINDOW_PROBE', env)
+        self.assertEqual(env['WINEDEBUG'], '-loaddll')
+        self.assertEqual(receipt['diagnostics'], {key: env.get(key) for key in (
+            'DYLD_INSERT_LIBRARIES', 'UEFN_WINDOW_PROBE', 'WINEDEBUG',
+            'VKMT_WOW64_SYNC_METRICS', 'MADEIRA_FRAME_STATS', 'FEX_SILENTLOG')})
+
     def test_default_project_and_arguments_preserved(self):
         command = native.NativeRuntime(self.base).command()
         self.assertEqual(command[2], self.manifest['project'])
@@ -152,13 +208,29 @@ class NativeTests(unittest.TestCase):
         project = self.base / 'space project.uefnproject'
         project.touch()
         self.assertEqual(native.NativeRuntime(self.base).command(str(project))[2], 'Z:' + str(project).replace('/', '\\'))
+        for wine_path in ('Z:' + str(project), 'Z:' + str(project).replace('/', '\\')):
+            with self.subTest(wine_path=wine_path):
+                self.assertEqual(native.NativeRuntime(self.base).command(wine_path)[2], wine_path)
+
+    def test_missing_default_and_relative_z_project_are_rejected(self):
+        self.project.unlink()
+        with self.assertRaisesRegex(RuntimeError, 'Project file missing'):
+            native.NativeRuntime(self.base).command()
+        with self.assertRaisesRegex(RuntimeError, 'absolute macOS project path'):
+            native.NativeRuntime(self.base).command(r'Z:relative\MinimalTest.uefnproject')
 
     def test_dry_run_never_creates_logs_state_or_lock(self):
         instance = native.NativeRuntime(self.base)
         before = sorted(self.base.rglob('*'))
         with patch.object(instance, 'check'), patch.object(native, 'exclusive_operation') as lock, \
-             patch.object(native.subprocess, 'Popen') as launch:
-            self.assertEqual(instance.launch(dry=True), 0)
+             patch.object(native.subprocess, 'Popen') as launch, redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(instance.launch(dry=True, window_probe=False, dll_logging=False), 0)
+        preview = json.loads(output.getvalue())
+        self.assertNotIn('DYLD_INSERT_LIBRARIES', preview['environment'])
+        self.assertNotIn('UEFN_WINDOW_PROBE', preview['environment'])
+        self.assertEqual(preview['environment']['WINEDEBUG'], '-loaddll')
+        self.assertIsNone(preview['diagnostics']['DYLD_INSERT_LIBRARIES'])
+        self.assertEqual(preview['diagnostics']['WINEDEBUG'], '-loaddll')
         lock.assert_not_called()
         launch.assert_not_called()
         self.assertEqual(before, sorted(self.base.rglob('*')))

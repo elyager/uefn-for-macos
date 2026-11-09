@@ -1,6 +1,6 @@
 # UEFN Apple Silicon: mapa visible, corrección FEX y rendimiento pendiente
 
-Fecha: **4 de octubre de 2026**, America/Hermosillo (UTC−7). Este es el punto de entrada para retomar la ruta Apple Silicon. Los informes anteriores de ventana negra describen ensayos históricos.
+Fecha: **4 de octubre de 2026**, America/Hermosillo (UTC−7). Registro histórico de la corrección FEX. Para retomar, leer primero [el avance del 22 de octubre](AVANCE-APPLE-SILICON-2026-10-22.md): instalación recuperada, SmallTest en lugar de MinimalTest, controles de diagnóstico ya implementados y resultados del ensayo Low. Las rutas y próximos pasos de este documento describen el estado del 4 de octubre.
 
 ## 1. Resultado actual
 

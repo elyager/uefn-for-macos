@@ -1,17 +1,17 @@
 # Validación del editor en Apple Silicon
 
-## Estado vigente: 4 de octubre de 2026, después de corregir FEX
+## Estado vigente al 9 de noviembre de 2026
 
-**Apertura del mapa confirmada por el usuario; pantalla negra superada en este ensayo con UEFN 42.30.** La interfaz y el ratón responden lentamente. Editar, guardar y reabrir con persistencia siguen pendientes, por lo que el criterio completo de editor utilizable aún no se ha cerrado.
+**Edición guardada en disco. Reapertura pendiente.** El candidato aislado inició UEFN con D3D12 SM6 y cero errores RHI. El 8 de noviembre se creó y guardó `NewMap` desde Blank. El 9 de noviembre se reabrió ese mapa, se duplicó un Player Spawn Pad en la UI y se verificó el nuevo paquete de actor en disco. El checkpoint editado se preservó en `.runtime/projects/AppleSiliconMap-WithSpawnPad/` al detener el ensayo. El [estado del proyecto](ESTADO-DEL-PROYECTO.md) detalla la evidencia y los límites.
 
-El [registro vigente de hallazgos y siguientes pasos](AVANCE-APPLE-SILICON-2026-10-04.md) identifica la corrección instalada, el lanzamiento de MinimalTest, las pruebas de callback, la evidencia privada preservada y las pistas de rendimiento. Las secciones de resultados históricos de abajo describen ensayos anteriores a esta corrección; sus pendientes de diagnóstico no son el siguiente paso actual.
+El [registro del 8 de noviembre](AVANCE-APPLE-SILICON-2026-11-08.md) identifica el candidato, pruebas, evidencia y ensayo. El [registro del 22 de octubre](AVANCE-APPLE-SILICON-2026-10-22.md) conserva recuperación y rollback. Las secciones históricas no son instrucciones vigentes.
 
 ## Criterios acordados
 
-1. Abrir MinimalTest, realizar una pequeña edición y guardar el cambio constituye el primer resultado útil.
+1. Ejecutar UEFN, crear un mapa, colocar un objeto y guardar es el objetivo vigente; cerrar y reabrir debe comprobar que persiste. Se puede usar una copia aislada de SmallTest como proyecto contenedor; no equivale a recuperar MinimalTest.
 2. La arquitectura elegida es Wine ARM64 + FEX + Madeira, con D3D12 hacia Metal. Se mantienen las restricciones de no depender de Rosetta ni CrossOver.
 3. Un arranque lento es aceptable para esta primera verificación funcional. La optimización del arranque queda para después.
-4. MinimalTest es el proyecto por defecto del lanzador. El selector de proyectos de Home queda fuera del primer criterio de éxito.
+4. El proyecto por defecto es `.runtime/projects/SmallTest-Recovered/SmallTest.uefnproject`. En los ensayos del 8 y 9 de noviembre el argumento no evitó Home. Confirmar la ruta en OpenProject antes de atribuir resultados a una copia concreta.
 
 La definición de editor utilizable está en [el glosario](../CONTEXT.md). La elección del runtime está en [la decisión de arquitectura](adr/0001-wine-arm64-fex-madeira.md).
 
@@ -21,16 +21,14 @@ La prueba debe observar la interacción real con el editor y verificar que la ed
 
 ## Preparación comprobada
 
-El proyecto vigente es MinimalTest y está en `/Applications/UEFN Rossetta.app/Contents/SharedSupport/prefix/drive_c/users/Sikarugir/Documents/Fortnite Projects/MinimalTest/MinimalTest.uefnproject`. El launcher nativo usa esa ruta existente mediante la unidad `Z:`. La copia aislada `UEFN ECN Test.app` también conserva MinimalTest en su propio prefijo y lo selecciona para la siguiente prueba de sesión. La existencia del archivo no demuestra todavía que todas las referencias de assets se resuelvan dentro del editor.
+SmallTest se recuperó desde `.runtime/update-20261004/SmallTest-smoke` y el manifiesto selecciona `.runtime/projects/SmallTest-Recovered/SmallTest.uefnproject`. Sus archivos locales se verificaron y conserva bindings Epic. La copia saneada que permitió restaurar `/Applications/UEFN Rossetta.app` no contenía los proyectos ni la cuenta del wrapper perdido; no asumir que allí siga MinimalTest o que exista otra copia aislada histórica.
 
-Los ensayos anteriores usaron proyectos distintos. Sus cifras de assets, excepciones y resultados no verifican MinimalTest.
+El baseline abrió SmallTest en Documents del usuario Wine por selección manual. Los proyectos y copias distintos requieren resultados separados; un check de integridad o una ruta solicitada no identifica por sí solo el mapa realmente abierto.
 
-## Flujo confirmado
+## Flujo de validación pendiente
 
-1. Preparar una copia desechable del contenido local de MinimalTest y usar el snapshot temporal del runtime elegido.
-2. Abrir esa copia directamente y observar si el trabajo de arranque termina y el editor responde.
-3. Mediante la UI del editor, realizar una pequeña edición del nivel, guardarla y volver a abrirlo para comprobar que persiste.
-4. Registrar el comportamiento observado y sus límites. El runtime instalado y el proyecto original se conservan.
+1. En el relanzamiento con el proveedor BC aislado y D3D12, seleccionar la copia editada de SmallTest y confirmar en OpenProject la ruta efectiva.
+2. Abrir `NewMap` y verificar en la UI que `Player 1 Spawn Pad2` se cargó desde el paquete externo guardado.
 
 El control de versiones no forma parte de este primer resultado; debe comprobarse por separado.
 
@@ -70,4 +68,4 @@ Observar más allá de la creación de la ventana permitió distinguir trabajo d
 
 El observador por nombre puede omitir un thread cuyo nombre cambia. Se contrastó la lectura con una enumeración de todos los threads y con su identidad nativa anterior. El helper existente, sin filtro, permitió comprobarlo aunque el compilador guardado en las notas antiguas ya no estaba disponible.
 
-MinimalTest es ahora el único mapa de prueba vigente. Su ruta está dentro del prefijo Wine, no en Documents de macOS. Al actualizar las referencias se conservaron los nombres de los archivos de evidencia y los resultados históricos como tales, para no atribuir a MinimalTest aperturas o mediciones de otro proyecto.
+En el estado del 4 de octubre, MinimalTest era el mapa de prueba vigente. Desde la recuperación del 22 de octubre se usa SmallTest porque MinimalTest no se encontró. Se conservan nombres y resultados de evidencia histórica para no trasladar éxitos o mediciones entre proyectos.

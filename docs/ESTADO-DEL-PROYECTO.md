@@ -1,8 +1,45 @@
-> Registro histórico. Las rutas y comandos de experimentos retirados se conservan como referencias de lo que se hizo; sus artefactos se eliminan durante la limpieza del 3 de octubre de 2026. La selección vigente de Rosetta y Apple Silicon está en [la guía actual](../README.md) y [el registro de limpieza](LIMPIEZA-2026-10-03.md).
+# UEFN en macOS: estado para retomar
 
-# UEFN en macOS: estado y pendientes para retomar
+Actualizado: **9 de noviembre de 2026**, America/Hermosillo (UTC−7).
 
-**Referencia actual de Apple Silicon:** [avance del 4 de octubre de 2026](AVANCE-APPLE-SILICON-2026-10-04.md): callback FEX corregido, mapa visible confirmado por el usuario y respuesta lenta de la interfaz pendiente de medir. La [auditoría integral del 2 de octubre](AUDITORIA-2026-10-02.md) y la [recuperación posterior](RECUPERACION-2026-10-02.md) conservan el contexto anterior.
+**Reapertura en prueba.** En el ensayo anterior de Apple Silicon se reabrió `NewMap`, creado desde Blank el 8 de noviembre, y se duplicó un Player Spawn Pad en la UI. Se verificó en disco el paquete guardado del actor. El nuevo ensayo arrancó desde un clon del prefijo que contiene esa edición. Queda comprobar que el actor aparece al reabrir el mapa editado.
+
+| Área | Estado vigente |
+| --- | --- |
+| Arquitectura | UEFN x64 → FEX + Wine ARM64/ARM64EC; D3D12 → Madeira → Metal; sin Rosetta/CrossOver en Apple Silicon |
+| Runtime instalado | Wine personalizado 11.12, FEX con callback corregido, UEFN 42.30 CL 58557680. El ensayo usó un proveedor BC en un clon y el check de integridad pasó antes de arrancar. |
+| Último ensayo CEF anterior | Motor 662,35 s; CEF GPU desactivada de forma efectiva, pero shared handle y fallback de pintado siguen fallando. 3.724 errores RHI; terminó por timeout de una hora; sin apertura de proyecto registrada |
+| Defecto BC reproducido | Proveedor instalado devuelve footprints 2×2/1×1 sin redondear a bloque; redondear sin limitar copia excede límites Metal |
+| Candidato BC | Footprints y transferencias BC7/BC1 rectangular pasan con Metal validation; canary 95/95; ABI ARM64EC comprobada. Sin instalar |
+| Último ensayo UEFN | Relanzado a las 03:10 (Hermosillo) desde el prefijo editado. El log confirma D3D12 SM6 y cero errores RHI durante el arranque observado. La reapertura sigue pendiente. |
+| Ensayo con edición | Motor en 1.016,38 s, SmallTest en 117,10 s tras seleccionarlo en Home, cero errores RHI. Salida −15 al detener el editor por solicitud del usuario. |
+| Checkpoint editado | `.runtime/projects/AppleSiliconMap-WithSpawnPad/SmallTest.uefnproject`, 30 archivos verificados, incluidos `NewMap.umap` y 11 paquetes de actores externos. La copia anterior con 10 paquetes sigue en `AppleSiliconMap-Checkpoint/`. |
+| Criterio pendiente | Reabrir el checkpoint editado y comprobar en la UI que aparece `Player 1 Spawn Pad2`. |
+
+## Evidencia del 9 de noviembre
+
+1. El log confirmó `OnLevelLoaded(NewMap)` y `OpenProject_End - Done (Success)`. La comprobación del mapa antes de editar dio cero errores y advertencias.
+2. En el viewport se seleccionó `Player 1 Spawn Pad`, se duplicó con Ctrl+D y se guardó con Ctrl+S. Details mostró `Player 1 Spawn Pad2 (Instance)`. El log registró `ACTOR DUPLICATE` a las 09:53:54 UTC y la escritura del paquete a las 09:54:09 UTC.
+3. El paquete nuevo es `Content/__ExternalActors__/NewMap/8/JV/L4MRC1K8ILMGZCJJLKES7B.uasset`, de 24.611 bytes, SHA-256 `a37b423b4d29953e2eb0e109fcc177c9d1acc76983bd02a4654bef4c2c7b15f0`. Contiene el nombre del duplicado. El hash de `NewMap.umap` coincide con el checkpoint anterior.
+4. La UI llegó a mostrar `1 Unsaved` después de la escritura. La posición final tras intentar mover el duplicado y la reapertura tras la edición siguen sin verificarse.
+
+El [recibo del ensayo con edición](../.runtime/candidates/madeira-bc-mips-20261108/editor-syncmetrics-off-20261109T092321Z/run.json) identifica el prefijo, el log del editor y los hashes. Ese ensayo se detuvo a las 09:56:05 UTC. El [recibo del relanzamiento](../.runtime/candidates/madeira-bc-mips-20261108/editor-syncmetrics-off-20261109T101009Z/run.json) identifica el nuevo clon. Se reutilizó el runner `run-editor-syncmetrics-off.py` con el prefijo del ensayo editado como origen y se verificó el hash del actor antes de arrancar. El siguiente paso es abrir SmallTest en ese clon, cargar `NewMap` y buscar `Player 1 Spawn Pad2` en la UI.
+
+## Aprendizajes
+
+- World Partition escribió el actor en un paquete externo sin cambiar el hash del mapa. Conviene conservar el proyecto completo y comprobar ambos archivos.
+- El contador de cambios pendientes y la escritura del paquete se observaron por separado. La reapertura en la UI sigue siendo la comprobación de persistencia.
+- El ensayo quitó `VKMT_WOW64_SYNC_METRICS` con caché reutilizada. El tiempo registrado no aísla el efecto de esa bandera.
+
+El [registro del 8 de noviembre](AVANCE-APPLE-SILICON-2026-11-08.md) contiene el desenlace CEF, defecto reproducido, candidato y pruebas. El [registro del 22 de octubre](AVANCE-APPLE-SILICON-2026-10-22.md) conserva recuperación, preferencias y rollback. La [validación](VALIDACION-APPLE-SILICON.md) define el criterio funcional. `.runtime/` y `logs/` son privados y no se recuperan con un clon de Git.
+
+## Registro histórico del 14 de septiembre
+
+El texto siguiente se conserva como evidencia histórica. Sus candidatos, rutas, versiones, pendientes y comandos **no describen la instalación vigente**. La ruta VKD3D/MoltenVK fue sustituida por Madeira. No ejecutar estas recetas como instrucciones actuales.
+
+### Estado y pendientes registrados entonces
+
+**Referencias posteriores a este diagnóstico:** [avance del 4 de octubre de 2026](AVANCE-APPLE-SILICON-2026-10-04.md), [auditoría del 2 de octubre](AUDITORIA-2026-10-02.md) y [recuperación posterior](RECUPERACION-2026-10-02.md).
 El texto siguiente conserva el diagnóstico histórico del 14 de septiembre.
 Las carpetas de juego del prefijo principal y el snapshot CEF ya se recuperaron
 y verificaron. El nuevo informe separa integridad de archivos, fixes del
