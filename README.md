@@ -62,6 +62,13 @@ Seleccione **Rosetta** o **Apple Silicon — Experimental**, después **Check** 
 
 El Manager se verificó en UI con exactamente dos opciones y Check satisfactorio en ambas. La [comparación histórica Wine 10/Wine 11](docs/history/COMPARACION-WINE-10-11-2026-10-03.md) confirmó apertura y Verse en tres ensayos por versión con el proyecto usado entonces; se conserva Wine 10 porque no se demostró una mejora suficiente. Esos resultados no verifican MinimalTest. Consulte el [registro de limpieza y verificación](docs/LIMPIEZA-2026-10-03.md).
 
+## Compartir Apple Silicon con Mullion
+
+El lanzador `python3 bin/run-mullion-uefn.py --game "/ruta/a/Fortnite"` guarda la
+ruta y aplica los ajustes de rendimiento al iniciar. Prepare el ZIP con
+`python3 bin/package-apple-silicon.py`. Cada persona usa sus propios archivos
+de Fortnite y su cuenta Epic. Consulte las [instrucciones del paquete](docs/APPLE-SILICON-LAUNCHER.md).
+
 ## Compartir Rosetta
 
 Con Rosetta cerrado, prepare una copia limpia y opcionalmente un DMG:

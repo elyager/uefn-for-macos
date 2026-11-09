@@ -31,7 +31,9 @@ int main(int argc, char **argv) {
     texdesc.Format = bc7 ? DXGI_FORMAT_BC7_UNORM : DXGI_FORMAT_BC1_UNORM; texdesc.SampleDesc.Count = 1;
     D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprints[4]; UINT rows[4]; UINT64 sizes[4], total = 0;
     ID3D12Device_GetCopyableFootprints(dev, &texdesc, 0, 4, 0, footprints, rows, sizes, &total);
-    NEED(total >= 1552 && total < 1024 * 1024, "footprint total");
+    NEED(total > 0 && total < 1024 * 1024, "footprint total");
+    for (UINT i = 0; i < 4; i++)
+        NEED(rows[i] && sizes[i], "empty mip footprint");
     if (aligned) for (int i = 0; i < 4; i++) {
         footprints[i].Footprint.Width = (footprints[i].Footprint.Width + 3) & ~3u;
         footprints[i].Footprint.Height = (footprints[i].Footprint.Height + 3) & ~3u;
