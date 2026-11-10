@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="620" height="400" viewBox="0 0 620 400">
+  <defs>
+    <linearGradient id="graphite" x2=".2" y2="1">
+      <stop stop-color="#202027"/>
+      <stop offset=".63" stop-color="#4b4853"/>
+      <stop offset="1" stop-color="#34323b"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#graphite)" d="M0 0h620v400H0z"/>
+  <path fill="#a891fc" d="M38 32h28v3H38z"/>
+  <text x="38" y="72" fill="#f6f4ff" font-family="Helvetica Neue" font-size="29" font-weight="700">UEFN for Apple Silicon</text>
+  <text x="39" y="99" fill="#ded8ec" font-family="Helvetica Neue" font-size="14">Drag the app to Applications to install.</text>
+  <path d="M281 196h57m-13-13 13 13-13 13" stroke="#c5b6fc" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</svg>

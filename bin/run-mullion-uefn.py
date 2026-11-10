@@ -15,13 +15,13 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.runtime.common import EDITOR_NAME, ROOT, digest, exclusive_operation, require
 from scripts.runtime.epic_bottle import bottle_path, bottles, editor_installs, updater_shortcut
-from scripts.runtime.wine_allocation_fix import build
+from scripts.runtime.wine_allocation_fix import build, has_expected_patch
 
 ARCHIVE_NAME = 'MetalSharp-Wine-6.0-arm64.zip'
 ARCHIVE_SHA256 = '25f7dff91000c03c835b800980878acb12c1f952a4b7853f77de7f21fb87046f'
 ROSETTA_ARCHIVE_NAME = 'MetalSharp-Wine-6.0-x86_64.zip'
 ROSETTA_ARCHIVE_SHA256 = '97c892de1273d116132654df6c51824a40e25d4405f0463da301437f8209dedc'
-NTDLL_SHA256 = 'c545920a32ff20f19bee66eff416e6824df824d4901726a1a74eac72ce5a3a4d'
+ARM64_NTDLL = Path('Contents/lib/wine/aarch64-unix/ntdll.so')
 MINIMUM_MACOS = 15
 METAL_4_MACOS = 27
 EDITOR = Path('FortniteGame/Binaries/Win64') / EDITOR_NAME
@@ -45,34 +45,44 @@ def verify_runtime(runtime, rosetta):
             require(architectures.strip() == 'x86_64', f'Expected x86_64 MetalSharp binary: {binary}')
         subprocess.run(['/usr/bin/codesign', '--verify', '--strict', str(runtime)], check=True)
     else:
-        ntdll = runtime / 'Contents/lib/wine/aarch64-unix/ntdll.so'
-        require(digest(ntdll) == NTDLL_SHA256, 'Installed Wine patch checksum mismatch')
+        ntdll = runtime / ARM64_NTDLL
+        require(has_expected_patch(ntdll), 'Installed Wine patch checksum mismatch')
+        subprocess.run(['/usr/bin/codesign', '--verify', '--strict', str(ntdll)], check=True)
 
 
 def prepare_runtime(state, archive, rosetta):
     runtime = runtime_path(state, rosetta)
-    ntdll = Path('Contents/lib/wine/aarch64-unix/ntdll.so')
     archive_name = ROSETTA_ARCHIVE_NAME if rosetta else ARCHIVE_NAME
     checksum = ROSETTA_ARCHIVE_SHA256 if rosetta else ARCHIVE_SHA256
     if not runtime.exists():
         with tempfile.TemporaryDirectory(prefix='runtime-', dir=state) as work:
             stage = Path(work)
+            cached_archive = None
             if archive is None:
-                archive = stage / archive_name
-                url = 'https://github.com/metalsharp/MetalSharp-Wine/releases/download/v6.0/' + archive_name
-                subprocess.run(['/usr/bin/curl', '--fail', '--location', '--retry', '2',
-                                '--output', str(archive), url], check=True)
-            require(digest(archive) == checksum, 'Wine archive checksum mismatch')
+                archive = cached_archive = state / archive_name
+                if not archive.is_file() or digest(archive) != checksum:
+                    download = stage / archive_name
+                    url = 'https://github.com/metalsharp/MetalSharp-Wine/releases/download/v6.0/' + archive_name
+                    print(f'Downloading {archive_name} for first-time Wine setup.', flush=True)
+                    subprocess.run(['/usr/bin/curl', '--fail', '--location', '--retry', '2',
+                                    '--output', str(download), url], check=True)
+                    require(digest(download) == checksum, 'Wine archive checksum mismatch')
+                    download.replace(archive)
+                else:
+                    print(f'Reusing verified {archive_name}.', flush=True)
+            else:
+                require(digest(archive) == checksum, 'Wine archive checksum mismatch')
             subprocess.run(['/usr/bin/ditto', '-x', '-k', str(archive), str(stage)], check=True)
             app = stage / runtime.name
             if not rosetta:
                 subprocess.run(['/usr/bin/codesign', '--verify', '--strict', str(app)], check=True)
                 patched = stage / 'patched-ntdll.so'
-                require(build(app / ntdll, patched)['candidate_sha256'] == NTDLL_SHA256,
-                        'Patched Wine checksum mismatch')
-                patched.replace(app / ntdll)
+                build(app / ARM64_NTDLL, patched)
+                patched.replace(app / ARM64_NTDLL)
             verify_runtime(app, rosetta)
             app.rename(runtime)
+            if cached_archive is not None:
+                cached_archive.unlink()
     else:
         verify_runtime(runtime, rosetta)
     return runtime / 'Contents'

@@ -1,0 +1,45 @@
+UEFN for Apple Silicon — Test build
+
+1. Drag UEFN for Apple Silicon into Applications and open it there.
+2. Add Fortnite and Unreal Editor for Fortnite to your Epic Games library.
+   In the app, click Sign In to Epic. Sign in in your browser and paste the
+   authorization code or JSON response into the app's sign-in sheet.
+3. Click Install Fortnite + UEFN. The app downloads the Windows versions
+   from Epic into one folder and checks them against Epic's manifests.
+4. Click Launch UEFN. The first launch downloads the pinned MetalSharp Wine
+   6.0 ARM64 archive (about 1.3 GB) and prepares its own Wine profile.
+   If runtime setup fails after download, the next attempt reuses the verified
+   archive. After setup succeeds, later launches reuse the installed runtime.
+   UEFN may ask you to sign in to Epic again inside the editor.
+
+Requirements
+
+Apple Silicon, macOS 15 or later, internet access, and enough free space for
+the current Fortnite and UEFN builds. Budget 120 GB or more. The download
+tool checks actual space requirements for each build.
+
+Update Fortnite + UEFN fetches the current matching Epic builds. A new build
+can require a full download. Repair Download re-downloads the managed files.
+Use Existing Files lets you open a separate Windows Fortnite folder that
+already includes UEFN. Update and Repair apply to the app's managed copy.
+To install a newer launcher build, quit the app and replace it in Applications.
+
+The launcher applies D3D12 through Mullion, Low quality, 50% resolution
+scale, a 30 FPS preference, VSync off, Realtime Viewport off, and a
+persistent shader cache. It uses ARM64 Wine and FEX for the Windows editor.
+
+Show Data Folder opens the app's local data and launch logs. Keep your own
+copy of any test projects. Installation, Epic updates, editor behavior, and
+local Fortnite play are separate parts of the test.
+
+Dependencies are downloaded on demand from their official releases and
+checked by SHA-256. The DMG includes its own Python runtime.
+
+Epic install guide
+https://dev.epicgames.com/documentation/fortnite/install-and-launch-fortnite-creative-and-unreal-editor-for-fortnite
+
+MetalSharp Wine
+https://github.com/metalsharp/MetalSharp-Wine/releases/tag/v6.0
+
+Legendary
+https://github.com/legendary-gl/legendary/releases/tag/0.21.1
