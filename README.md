@@ -47,7 +47,7 @@ La opción Rosetta configura automáticamente al arrancar:
 Valkyrie.SyncModule.EnableURCScratchTransport 1
 ```
 
-Confirme **Connect to Platform** antes de lanzar la sesión. El ensayo anterior de Sikarugir usó un parche de `ws2_32.dll` para evitar el error QUIC `10022` mediante stubs de opciones ECN. Las copias de ese DLL y el ajuste de arranque anterior están registrados en `.runtime/rosetta-manifest.json`. El flujo de sesión con MetalSharp requiere una prueba propia.
+Confirme **Connect to Platform** antes de lanzar la sesión. El DMG de MetalSharp para Apple Silicon incluye el parche de Winsock para Lore sobre QUIC. El lanzador lo instala al preparar Wine y su prefijo, incluso si ya existen. LoreFully completó la subida y se ejecutó en PS5 con el binario incluido. [Parche, compilación y verificación](scripts/runtime/lore-winsock/README.md).
 
 El candidato Madeira de quiet logging pasó 95 checks gráficos en cuatro configuraciones aisladas. Sigue sin instalar y sin una medición de rendimiento UEFN; las fuentes, receta y resultados están identificados en [el registro de hoy](docs/AVANCE-APPLE-SILICON-2026-10-22.md).
 

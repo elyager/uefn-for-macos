@@ -10,6 +10,10 @@ FILES = (
     ('scripts/runtime/common.py', 'scripts/runtime/common.py'),
     ('scripts/runtime/epic_bottle.py', 'scripts/runtime/epic_bottle.py'),
     ('scripts/runtime/wine_allocation_fix.py', 'scripts/runtime/wine_allocation_fix.py'),
+    *(
+        (f'scripts/runtime/lore-winsock/{name}', f'scripts/runtime/lore-winsock/{name}')
+        for name in ('ws2_32.dll', 'lore-udp-compat.patch', 'README.md', 'LICENSE', 'COPYING.LIB')
+    ),
 )
 
 

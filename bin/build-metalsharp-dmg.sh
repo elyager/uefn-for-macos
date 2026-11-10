@@ -23,6 +23,7 @@ cp "$ROOT/bin/run-mullion-uefn.py" "$STAGING/run_mullion_uefn.py"
 PYINSTALLER_CONFIG_DIR="$STAGING/cache" "$PYTHON" -m PyInstaller \
   --noconfirm --onedir --name uefn-tool --target-arch arm64 \
   --paths "$STAGING" --paths "$ROOT" --distpath "$STAGING/dist" \
+  --add-data "$ROOT/scripts/runtime/lore-winsock:scripts/runtime/lore-winsock" \
   --workpath "$STAGING/work" --specpath "$STAGING" \
   ${PYINSTALLER_SIGNING[@]+"${PYINSTALLER_SIGNING[@]}"} "$ROOT/bin/uefn-distribution.py"
 mv "$STAGING/dist/uefn-tool" "$APP/Contents/Resources/Tool"

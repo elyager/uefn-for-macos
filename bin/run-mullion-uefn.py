@@ -22,6 +22,10 @@ ARCHIVE_SHA256 = '25f7dff91000c03c835b800980878acb12c1f952a4b7853f77de7f21fb8704
 ROSETTA_ARCHIVE_NAME = 'MetalSharp-Wine-6.0-x86_64.zip'
 ROSETTA_ARCHIVE_SHA256 = '97c892de1273d116132654df6c51824a40e25d4405f0463da301437f8209dedc'
 ARM64_NTDLL = Path('Contents/lib/wine/aarch64-unix/ntdll.so')
+ARM64_WINSOCK = Path('Contents/lib/wine/aarch64-windows/ws2_32.dll')
+WINSOCK_PAYLOAD = ROOT / 'scripts/runtime/lore-winsock/ws2_32.dll'
+STOCK_WINSOCK_SHA256 = '452f14c6424ec0a77edfa15879c9a2c7ed544c7d3c703d80b3c36e70e2ab42dd'
+PATCHED_WINSOCK_SHA256 = '0ace212b23fe94ad0fbe1699e41d1fd890470bf9b3eca01c1f00bf9c34443ebc'
 MINIMUM_MACOS = 15
 METAL_4_MACOS = 27
 EDITOR = Path('FortniteGame/Binaries/Win64') / EDITOR_NAME
@@ -37,6 +41,19 @@ def runtime_path(state, rosetta):
     return state / ('MetalSharp-Wine-x86_64.app' if rosetta else 'MetalSharp-Wine.app')
 
 
+def install_lore_winsock(target):
+    checksum = digest(target)
+    if checksum == PATCHED_WINSOCK_SHA256:
+        return
+    require(checksum == STOCK_WINSOCK_SHA256, f'Unexpected MetalSharp Winsock build: {target}')
+    require(digest(WINSOCK_PAYLOAD) == PATCHED_WINSOCK_SHA256, 'Packaged Winsock checksum mismatch')
+    with tempfile.TemporaryDirectory(prefix='lore-winsock-', dir=target.parent) as work:
+        patched = Path(work) / target.name
+        shutil.copyfile(WINSOCK_PAYLOAD, patched)
+        shutil.copymode(target, patched)
+        patched.replace(target)
+
+
 def verify_runtime(runtime, rosetta):
     if rosetta:
         for name in ('wine', 'wineserver'):
@@ -48,6 +65,8 @@ def verify_runtime(runtime, rosetta):
         ntdll = runtime / ARM64_NTDLL
         require(has_expected_patch(ntdll), 'Installed Wine patch checksum mismatch')
         subprocess.run(['/usr/bin/codesign', '--verify', '--strict', str(ntdll)], check=True)
+        require(digest(runtime / ARM64_WINSOCK) == PATCHED_WINSOCK_SHA256,
+                'MetalSharp Winsock patch missing or invalid. Run the launcher to prepare the runtime.')
 
 
 def prepare_runtime(state, archive, rosetta):
@@ -79,11 +98,14 @@ def prepare_runtime(state, archive, rosetta):
                 patched = stage / 'patched-ntdll.so'
                 build(app / ARM64_NTDLL, patched)
                 patched.replace(app / ARM64_NTDLL)
+                install_lore_winsock(app / ARM64_WINSOCK)
             verify_runtime(app, rosetta)
             app.rename(runtime)
             if cached_archive is not None:
                 cached_archive.unlink()
     else:
+        if not rosetta:
+            install_lore_winsock(runtime / ARM64_WINSOCK)
         verify_runtime(runtime, rosetta)
     return runtime / 'Contents'
 
@@ -250,6 +272,8 @@ def main():
             if not (prefix / 'system.reg').exists():
                 subprocess.run([wine, 'wineboot', '-i'], env=env, cwd=state,
                                stdout=setup_log, stderr=subprocess.STDOUT, check=True, timeout=180)
+            if not args.rosetta:
+                install_lore_winsock(prefix / 'drive_c/windows/system32/ws2_32.dll')
             local = subprocess.check_output([wine, 'cmd', '/d', '/c', 'echo', '%LOCALAPPDATA%'],
                                             env=env, cwd=state, text=True, timeout=30).strip()
             windows = PureWindowsPath(local)

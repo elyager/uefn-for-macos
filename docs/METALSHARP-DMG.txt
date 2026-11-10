@@ -7,7 +7,8 @@ UEFN for Apple Silicon — Test build
 3. Click Install Fortnite + UEFN. The app downloads the Windows versions
    from Epic into one folder and checks them against Epic's manifests.
 4. Click Launch UEFN. The first launch downloads the pinned MetalSharp Wine
-   6.0 ARM64 archive (about 1.3 GB) and prepares its own Wine profile.
+   6.0 ARM64 archive (about 1.3 GB), applies the included Lore QUIC fix,
+   and prepares its own Wine profile.
    If runtime setup fails after download, the next attempt reuses the verified
    archive. After setup succeeds, later launches reuse the installed runtime.
    UEFN may ask you to sign in to Epic again inside the editor.
