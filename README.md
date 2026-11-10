@@ -1,12 +1,12 @@
 # UEFN en macOS: dos opciones
 
-Se mantienen **Rosetta** y **Apple Silicon — Experimental**, ambas con UEFN y Fortnite 42.30 (CL 58557680) y D3D12.
+El Manager ofrece **Rosetta 2 — MetalSharp** y **Apple Silicon — Experimental**. Ambas opciones usan la instalación de Fortnite y UEFN 43.00 (CL 59596594) con D3D12.
 
-Ambas opciones comparten una sola instalación de Fortnite/UEFN dentro de `/Applications/UEFN Rossetta.app`. Apple Silicon conserva su runtime, registro, cuenta y configuración propios; su carpeta Fortnite enlaza a los archivos compartidos. No carga el runtime Rosetta. Cierre el editor antes de cambiar de opción o actualizar esos archivos.
+Los archivos del juego están en el perfil Apple Silicon, incluido el Engine con la corrección local de registro de categorías. Rosetta enlaza a esa carpeta desde su propio prefijo Wine, con registro, cuenta y configuración independientes. Cierre el editor antes de cambiar de opción o actualizar esos archivos.
 
 | Opción | Runtime conservado | Estado demostrado |
 | --- | --- | --- |
-| **Rosetta** | Sikarugir 1.0.15, Wine 10.0 revisión 6, D3DMetal 3.0, Winsock con compatibilidad ECN | 42.30: parche QUIC aplicado después de verificar MinimalTest, upload URC scratch y activación de contenido en una copia aislada; el usuario confirmó el mapa funcionando en PS5. Se conserva D3D12. |
+| **Rosetta 2 — MetalSharp** | MetalSharp Wine 6.0, Wine 11.17 x86_64 y D3DMetal | El 9 de noviembre, UEFN 43.00 cargó Rosetta y D3DMetal de GPTK 4 beta 3 y seleccionó D3D12 con SM6. El inicio de sesión en Epic expiró con `AuthFailed_NoConnection` antes de abrir un proyecto. |
 | **Apple Silicon — Experimental** | Wine ARM64, FEX y Madeira D3D12 → Metal, Engine original | 9 de noviembre. Con el proveedor BC en un ensayo aislado se creó `NewMap`, se duplicó un Player Spawn Pad y se verificó su paquete guardado. Falta reabrir el mapa editado. |
 
 Apple Silicon ejecuta Wine y sus componentes anfitrión en ARM64; el editor Windows x64 sigue traducido por FEX. Esta opción no usa Rosetta. No se mantiene un fallback D3D11 ni una tercera opción CrossOver.
@@ -17,13 +17,13 @@ Apple Silicon ejecuta Wine y sus componentes anfitrión en ARM64; el editor Wind
 
 ## 1. Comprobar y abrir
 
-Ejecute desde la raíz del proyecto. `--check` verifica archivos, configuración y hashes; `--dry-run` muestra el comando sin iniciar UEFN. Ninguno demuestra que el editor funcione.
+Ejecute desde la raíz del proyecto. `--check` verifica el runtime y los archivos requeridos. En Apple Silicon, `--dry-run` muestra el comando sin iniciar UEFN.
 
 ```sh
-# Rosetta (macOS 14.6 o posterior; Rosetta ya instalado)
-./bin/run-uefn.sh --check
-./bin/run-uefn.sh --dry-run
-./bin/run-uefn.sh
+# Rosetta 2 — MetalSharp (macOS 15 o posterior; Rosetta ya instalado)
+./bin/run-metalsharp-rosetta.sh --prepare-only
+./bin/run-metalsharp-rosetta.sh --check
+./bin/run-metalsharp-rosetta.sh
 
 # Apple Silicon — Experimental (macOS 27.0 o posterior)
 ./bin/run-native-uefn.sh --check
@@ -31,7 +31,7 @@ Ejecute desde la raíz del proyecto. `--check` verifica archivos, configuración
 ./bin/run-native-uefn.sh
 ```
 
-Los dos lanzadores seleccionan sus binarios preparados sin descargar, instalar ni reconstruir otro candidato. Cierre el editor antes de iniciar otra opción. La ruta nativa selecciona `.runtime/projects/SmallTest-Recovered/SmallTest.uefnproject` y tiene un límite de ejecución de 1.500 segundos por defecto. Esta copia procede del snapshot SmallTest conservado, no del MinimalTest perdido; mantiene sus bindings Epic y no se ha verificado su edición ni sincronización. Para otro proyecto, añada `--project "/ruta/al/proyecto.uefnproject"`; use una copia desechable durante las pruebas. Los logs privados de los nuevos arranques se guardan en `logs/`; se conservan los tres últimos por opción y tres logs del Manager.
+La primera preparación de Rosetta descarga y verifica el ZIP oficial de MetalSharp Wine. Use `--runtime-archive` con un ZIP ya descargado. El perfil y los logs de Rosetta se guardan en `.runtime/metalsharp/rosetta/`. Cierre el editor antes de iniciar otra opción. La ruta nativa selecciona `.runtime/projects/SmallTest-Recovered/SmallTest.uefnproject` y tiene un límite de ejecución de 1.500 segundos por defecto. Esta copia procede del snapshot SmallTest conservado, no del MinimalTest perdido; mantiene sus bindings Epic y no se ha verificado su edición ni sincronización. Para otro proyecto, añada `--project "/ruta/al/proyecto.uefnproject"`; use una copia desechable durante las pruebas. Los logs nativos y del Manager se guardan en `logs/`.
 
 Para comparar diagnósticos, `--no-window-probe` desactiva el observador Cocoa y `--no-dll-logging` desactiva el canal `loaddll` de Wine. Son controles independientes y los valores por defecto se conservan. `--dry-run` y `run.json` registran la configuración efectiva. Cambie una opción por ensayo y mantenga proyecto, caché y runtime constantes. Para la prueba manual puede ampliar el límite con `--timeout 3600`; el umbral de disco de 6 GiB sigue activo.
 
@@ -47,7 +47,7 @@ La opción Rosetta configura automáticamente al arrancar:
 Valkyrie.SyncModule.EnableURCScratchTransport 1
 ```
 
-Confirme **Connect to Platform** antes de lanzar la sesión. El parche de `ws2_32.dll` evita el error QUIC `10022` mediante stubs de opciones ECN; no implementa ECN real en la red. Las dos copias del DLL y el ajuste de arranque están registrados en `.runtime/rosetta-manifest.json`; los archivos originales y el recibo de instalación se conservan en `.runtime/quic-fix-backup-*`. El cierre limpio sigue pendiente de verificación.
+Confirme **Connect to Platform** antes de lanzar la sesión. El ensayo anterior de Sikarugir usó un parche de `ws2_32.dll` para evitar el error QUIC `10022` mediante stubs de opciones ECN. Las copias de ese DLL y el ajuste de arranque anterior están registrados en `.runtime/rosetta-manifest.json`. El flujo de sesión con MetalSharp requiere una prueba propia.
 
 El candidato Madeira de quiet logging pasó 95 checks gráficos en cuatro configuraciones aisladas. Sigue sin instalar y sin una medición de rendimiento UEFN; las fuentes, receta y resultados están identificados en [el registro de hoy](docs/AVANCE-APPLE-SILICON-2026-10-22.md).
 
@@ -58,9 +58,9 @@ El candidato Madeira de quiet logging pasó 95 checks gráficos en cuatro config
 open "build/UEFN Manager.app"
 ```
 
-Seleccione **Rosetta** o **Apple Silicon — Experimental**, después **Check** o **Launch**. El Manager usa los mismos comandos. Es una app local firmada ad hoc y ligada a la ubicación del checkout; reconstruya la app si mueve el proyecto.
+Seleccione **Rosetta 2 — MetalSharp** o **Apple Silicon — Experimental**, después **Check** o **Launch**. El Manager usa los mismos comandos. Es una app local firmada ad hoc y ligada a la ubicación del checkout; reconstruya la app si mueve el proyecto.
 
-El Manager se verificó en UI con exactamente dos opciones y Check satisfactorio en ambas. La [comparación histórica Wine 10/Wine 11](docs/history/COMPARACION-WINE-10-11-2026-10-03.md) confirmó apertura y Verse en tres ensayos por versión con el proyecto usado entonces; se conserva Wine 10 porque no se demostró una mejora suficiente. Esos resultados no verifican MinimalTest. Consulte el [registro de limpieza y verificación](docs/LIMPIEZA-2026-10-03.md).
+La [comparación histórica Wine 10/Wine 11](docs/history/COMPARACION-WINE-10-11-2026-10-03.md) corresponde al wrapper anterior de Sikarugir. Consulte el [registro de limpieza y verificación](docs/LIMPIEZA-2026-10-03.md).
 
 ## Compartir Apple Silicon con Mullion
 
@@ -69,9 +69,9 @@ ruta y aplica los ajustes de rendimiento al iniciar. Prepare el ZIP con
 `python3 bin/package-apple-silicon.py`. Cada persona usa sus propios archivos
 de Fortnite y su cuenta Epic. Consulte las [instrucciones del paquete](docs/APPLE-SILICON-LAUNCHER.md).
 
-## Compartir Rosetta
+## Compartir el wrapper anterior de Sikarugir
 
-Con Rosetta cerrado, prepare una copia limpia y opcionalmente un DMG:
+Estos comandos requieren restaurar primero `/Applications/UEFN Rossetta.app` con la instalación anterior 42.30. Con el wrapper cerrado, prepare una copia limpia y opcionalmente un DMG:
 
 ```sh
 python3 bin/package-rosetta.py
@@ -86,8 +86,8 @@ La limpieza y los archivos se verifican de forma estática. La apertura del edit
 
 ## 3. Qué se conserva
 
-- `/Applications/UEFN Rossetta.app`: wrapper Rosetta recuperado desde la copia de distribución, con runtime y archivos de Fortnite/UEFN verificados; sus hashes están en `.runtime/rosetta-manifest.json`. La recuperación no incluye los proyectos ni el estado de cuenta del wrapper perdido. Puede abrirse directamente sin Python ni CrossOver; requiere Rosetta de Apple. El Manager y los comandos del proyecto usan esta misma instalación; el prefijo Apple Silicon conserva su estado separado.
-- `.runtime/apple-silicon/`: runtime, prefijo y loader seleccionados, manifiesto privado, licencias y procedencia; el juego se comparte mediante un enlace a la instalación Rosetta.
+- `.runtime/metalsharp/rosetta/`: runtime x86_64, prefijo y logs de MetalSharp. El lanzador anterior de Sikarugir (`bin/run-uefn.sh`) requiere su wrapper histórico.
+- `.runtime/apple-silicon/`: runtime, prefijo, loader, manifiesto privado, licencias y archivos del juego que comparten ambos perfiles.
 - `app/`, `bin/`, `scripts/runtime/`, `config/` y `tests/`: Manager y lanzadores pequeños.
 - `docs/`: historia, conclusiones y [estructura actual](docs/PROJECT-STRUCTURE.md).
 

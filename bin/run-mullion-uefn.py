@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare and launch the Apple Silicon UEFN test profile."""
+"""Prepare and launch UEFN with MetalSharp Wine."""
 import argparse
 import json
 import os
@@ -14,42 +14,67 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.runtime.common import EDITOR_NAME, ROOT, digest, exclusive_operation, require
+from scripts.runtime.epic_bottle import bottle_path, bottles, editor_installs, updater_shortcut
 from scripts.runtime.wine_allocation_fix import build
 
 ARCHIVE_NAME = 'MetalSharp-Wine-6.0-arm64.zip'
 ARCHIVE_SHA256 = '25f7dff91000c03c835b800980878acb12c1f952a4b7853f77de7f21fb87046f'
+ROSETTA_ARCHIVE_NAME = 'MetalSharp-Wine-6.0-x86_64.zip'
+ROSETTA_ARCHIVE_SHA256 = '97c892de1273d116132654df6c51824a40e25d4405f0463da301437f8209dedc'
 NTDLL_SHA256 = 'c545920a32ff20f19bee66eff416e6824df824d4901726a1a74eac72ce5a3a4d'
 MINIMUM_MACOS = 15
 METAL_4_MACOS = 27
 EDITOR = Path('FortniteGame/Binaries/Win64') / EDITOR_NAME
 GAME_LINK = Path('drive_c/Program Files/Epic Games/Fortnite')
 ARGUMENTS = ('-d3d12', '-r.RayTracing=0', '-nohighdpi', '-nocefaccelpaint', '--disable-stack-profiler')
+ROSETTA_ARGUMENTS = (*ARGUMENTS, '-ExecCmds=Valkyrie.SyncModule.EnableURCScratchTransport 1')
 VIEWPORT_SECTION = '/Script/UnrealEd.LevelEditorViewportSettings'
 SCALABILITY = ('ViewDistance', 'AntiAliasing', 'Shadow', 'GlobalIllumination', 'Reflection',
                'PostProcess', 'Texture', 'Effects', 'Foliage', 'Shading', 'Landscape')
 
 
-def prepare_runtime(state, archive):
-    runtime = state / 'MetalSharp-Wine.app'
+def runtime_path(state, rosetta):
+    return state / ('MetalSharp-Wine-x86_64.app' if rosetta else 'MetalSharp-Wine.app')
+
+
+def verify_runtime(runtime, rosetta):
+    if rosetta:
+        for name in ('wine', 'wineserver'):
+            binary = runtime / 'Contents/MacOS' / name
+            architectures = subprocess.check_output(['/usr/bin/lipo', '-archs', str(binary)], text=True)
+            require(architectures.strip() == 'x86_64', f'Expected x86_64 MetalSharp binary: {binary}')
+        subprocess.run(['/usr/bin/codesign', '--verify', '--strict', str(runtime)], check=True)
+    else:
+        ntdll = runtime / 'Contents/lib/wine/aarch64-unix/ntdll.so'
+        require(digest(ntdll) == NTDLL_SHA256, 'Installed Wine patch checksum mismatch')
+
+
+def prepare_runtime(state, archive, rosetta):
+    runtime = runtime_path(state, rosetta)
     ntdll = Path('Contents/lib/wine/aarch64-unix/ntdll.so')
+    archive_name = ROSETTA_ARCHIVE_NAME if rosetta else ARCHIVE_NAME
+    checksum = ROSETTA_ARCHIVE_SHA256 if rosetta else ARCHIVE_SHA256
     if not runtime.exists():
         with tempfile.TemporaryDirectory(prefix='runtime-', dir=state) as work:
             stage = Path(work)
             if archive is None:
-                archive = stage / ARCHIVE_NAME
-                url = 'https://github.com/metalsharp/MetalSharp-Wine/releases/download/v6.0/' + ARCHIVE_NAME
+                archive = stage / archive_name
+                url = 'https://github.com/metalsharp/MetalSharp-Wine/releases/download/v6.0/' + archive_name
                 subprocess.run(['/usr/bin/curl', '--fail', '--location', '--retry', '2',
                                 '--output', str(archive), url], check=True)
-            require(digest(archive) == ARCHIVE_SHA256, 'Wine archive checksum mismatch')
+            require(digest(archive) == checksum, 'Wine archive checksum mismatch')
             subprocess.run(['/usr/bin/ditto', '-x', '-k', str(archive), str(stage)], check=True)
             app = stage / runtime.name
-            subprocess.run(['/usr/bin/codesign', '--verify', '--strict', str(app)], check=True)
-            patched = stage / 'patched-ntdll.so'
-            require(build(app / ntdll, patched)['candidate_sha256'] == NTDLL_SHA256,
-                    'Patched Wine checksum mismatch')
-            patched.replace(app / ntdll)
+            if not rosetta:
+                subprocess.run(['/usr/bin/codesign', '--verify', '--strict', str(app)], check=True)
+                patched = stage / 'patched-ntdll.so'
+                require(build(app / ntdll, patched)['candidate_sha256'] == NTDLL_SHA256,
+                        'Patched Wine checksum mismatch')
+                patched.replace(app / ntdll)
+            verify_runtime(app, rosetta)
             app.rename(runtime)
-    require(digest(runtime / ntdll) == NTDLL_SHA256, 'Installed Wine patch checksum mismatch')
+    else:
+        verify_runtime(runtime, rosetta)
     return runtime / 'Contents'
 
 
@@ -110,46 +135,107 @@ def apply_defaults(config):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--game', type=Path, help='Fortnite installation folder containing FortniteGame')
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument('--game', type=Path, help='Fortnite installation folder containing FortniteGame')
+    source.add_argument('--bottle', help='CrossOver bottle name or path; use its Epic files in place')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--list-installs', action='store_true', help='List complete Epic Fortnite and UEFN installs')
+    mode.add_argument('--open-updater', action='store_true', help='Open Epic Games Launcher in the selected bottle')
+    mode.add_argument('--prepare-only', action='store_true', help='Prepare the runtime and defaults without opening UEFN')
+    mode.add_argument('--check', action='store_true', help='Verify the prepared runtime and game without launching UEFN')
+    parser.add_argument('--rosetta', action='store_true', help='Use MetalSharp x86_64 Wine and D3DMetal')
     parser.add_argument('--project', type=Path, help='Optional existing .uefnproject file')
     parser.add_argument('--runtime-archive', type=Path, help='Use an already downloaded official Wine ZIP')
-    parser.add_argument('--prepare-only', action='store_true', help='Prepare the runtime and defaults without opening UEFN')
-    parser.add_argument('--state-dir', type=Path, default=Path.home() / 'Library/Application Support/UEFN Apple Silicon')
+    parser.add_argument('--state-dir', type=Path, help='Parent directory for the launcher profile')
     args = parser.parse_args()
+    if args.game and (args.list_installs or args.open_updater):
+        parser.error('--list-installs and --open-updater use bottles, not --game')
+    selected_bottle = bottle_path(args.bottle) if args.bottle else None
+    if args.list_installs:
+        installs = [(bottle, folder, build)
+                    for bottle in ([selected_bottle] if selected_bottle else bottles())
+                    for folder, build in editor_installs(bottle, EDITOR)]
+        for bottle, folder, build in installs:
+            print(f'{bottle.name}: {build}\n  {folder}')
+        if not installs:
+            print('No complete paired Fortnite and UEFN install found in the selected bottles.')
+        return 0
     require(platform.system() == 'Darwin' and platform.machine() == 'arm64',
             'Use native Python 3 on an Apple Silicon Mac')
     macos = int(platform.mac_ver()[0].split('.')[0])
     require(macos >= MINIMUM_MACOS, f'MetalSharp Wine 6.0 requires macOS {MINIMUM_MACOS} or later')
     os.umask(0o077)
-    state = args.state_dir.expanduser().resolve()
-    state.mkdir(parents=True, exist_ok=True)
+    state = (args.state_dir or Path.home() / 'Library/Application Support/UEFN Apple Silicon').expanduser().resolve()
+    lock_root = ROOT if (ROOT / 'bin/run-native-uefn.sh').exists() else state
+    if args.rosetta:
+        state = state / 'rosetta'
     prefs = state / 'launcher.json'
-    game = args.game or (Path(json.loads(prefs.read_text())['game']) if prefs.exists() else None)
+    saved = json.loads(prefs.read_text()) if prefs.exists() and not args.game and not args.bottle else {}
+    if args.open_updater:
+        if not selected_bottle and saved.get('bottle'):
+            selected_bottle = bottle_path(saved['bottle'])
+        require(selected_bottle is not None, 'Supply --bottle NAME for the Epic updater')
+        shortcut = updater_shortcut(selected_bottle)
+        with exclusive_operation(lock_root):
+            subprocess.run(['/usr/bin/open', str(shortcut)], check=True)
+        print('Finish installing or updating Fortnite and UEFN in Epic, then quit Epic before opening UEFN.')
+        return 0
+
+    game = args.game or (Path(saved['game']) if saved.get('game') and not saved.get('bottle') else None)
+    if not game and saved.get('bottle'):
+        selected_bottle = bottle_path(saved['bottle'])
+    if not game:
+        installs = [(bottle, folder, build)
+                    for bottle in ([selected_bottle] if selected_bottle else bottles())
+                    for folder, build in editor_installs(bottle, EDITOR)]
+        require(len(installs) <= 1, 'Multiple installs found; use --list-installs, then --bottle NAME or --game PATH')
+        if installs:
+            selected_bottle, game, build = installs[0]
+            print(f'Using {selected_bottle.name}: {build}', flush=True)
+        elif selected_bottle:
+            raise RuntimeError(f'No complete matching Fortnite and UEFN build in {selected_bottle.name}; '
+                               'finish installing or updating both in Epic Games Launcher')
     if game is not None:
         game = game.expanduser().resolve()
         require((game / EDITOR).is_file(), f'UEFN executable missing under {game}')
-    require(args.prepare_only or game is not None, 'Supply --game "/path/to/Fortnite" on your first launch')
+    require(args.prepare_only or game is not None,
+            'Install Fortnite and UEFN in Epic, or supply --game "/path/to/Fortnite"')
     project = args.project.expanduser().resolve() if args.project else None
     require(project is None or (project.is_file() and project.suffix.lower() == '.uefnproject'),
             'Supply an existing .uefnproject file')
 
+    if args.rosetta:
+        result = subprocess.run(['/usr/bin/arch', '-x86_64', '/usr/bin/true'], capture_output=True)
+        require(result.returncode == 0, 'Rosetta 2 must be installed to use MetalSharp x86_64 Wine')
+    if args.check:
+        runtime = runtime_path(state, args.rosetta)
+        require(runtime.is_dir(), f'Runtime missing at {runtime}. Run with --prepare-only first.')
+        verify_runtime(runtime, args.rosetta)
+        print(f'Runtime and UEFN executable checks passed. Game: {game}')
+        return 0
+
     # Coordinate with the test launcher in a checkout, and with other copies of this package.
-    lock_root = ROOT if (ROOT / 'bin/run-native-uefn.sh').exists() else state
+    state.mkdir(parents=True, exist_ok=True)
     with exclusive_operation(lock_root), tempfile.TemporaryFile() as setup_log:
-        app = prepare_runtime(state, args.runtime_archive)
+        app = prepare_runtime(state, args.runtime_archive, args.rosetta)
         wine, server = (str(app / 'MacOS' / name) for name in ('wine', 'wineserver'))
         prefix, cache, wine_home = (state / name for name in ('prefix', 'cache/mullion', 'home'))
-        metal_32 = macos < METAL_4_MACOS
-        if metal_32:
-            cache = cache / 'metal-3.2'
-        for directory in (cache, wine_home):
-            directory.mkdir(parents=True, exist_ok=True)
+        wine_home.mkdir(parents=True, exist_ok=True)
         env = {'PATH': '/usr/bin:/bin:/usr/sbin:/sbin', 'HOME': str(wine_home), 'TMPDIR': '/private/tmp',
-               'WINEPREFIX': str(prefix), 'WINESERVER': server, 'GRAPHICS_BACKEND': 'dxmt',
-               'DXMT_RUNTIME_DIR': str(app / 'lib/mullion'), 'WINEDEBUG': '-all',
-               'MULLION_SHADER_CACHE': '1', 'MULLION_SHADER_CACHE_PATH': str(cache)}
-        if metal_32:
-            env['MULLION_CONFIG'] = 'mullion.shaderMetalVersion = 320'
+               'WINEPREFIX': str(prefix), 'WINESERVER': server, 'WINEDEBUG': '-all'}
+        if args.rosetta:
+            env.update(GRAPHICS_BACKEND='d3dmetal')
+            graphics = 'D3D12/D3DMetal via Rosetta 2'
+        else:
+            metal_32 = macos < METAL_4_MACOS
+            if metal_32:
+                cache = cache / 'metal-3.2'
+                env['MULLION_CONFIG'] = 'mullion.shaderMetalVersion = 320'
+            cache.mkdir(parents=True, exist_ok=True)
+            env.update(GRAPHICS_BACKEND='dxmt', DXMT_RUNTIME_DIR=str(app / 'lib/mullion'),
+                       MULLION_SHADER_CACHE='1', MULLION_SHADER_CACHE_PATH=str(cache))
+            metal = 'Metal 3.2' if metal_32 else 'automatic Metal version'
+            graphics = f'D3D12/Mullion ({metal})'
         try:
             if not (prefix / 'system.reg').exists():
                 subprocess.run([wine, 'wineboot', '-i'], env=env, cwd=state,
@@ -163,9 +249,14 @@ def main():
             require(config.is_relative_to(prefix), 'LocalAppData points outside the Wine prefix')
             apply_defaults(config)
             if game is not None:
-                prefs.write_text(json.dumps({'game': str(game)}, indent=2) + '\n')
+                settings = {'game': str(game)}
+                if selected_bottle:
+                    settings['bottle'] = str(selected_bottle.resolve())
+                prefs.write_text(json.dumps(settings, indent=2) + '\n')
             if args.prepare_only:
-                print(f'Profile ready: {state}\nMullion shader cache: {cache}')
+                print(f'Profile ready: {state}')
+                if not args.rosetta:
+                    print(f'Mullion shader cache: {cache}')
                 return 0
             link = prefix / GAME_LINK
             link.parent.mkdir(parents=True, exist_ok=True)
@@ -176,10 +267,10 @@ def main():
             editor = 'C:\\' + str(PureWindowsPath(GAME_LINK.relative_to('drive_c') / EDITOR))
             target = ['Z:' + str(PureWindowsPath(project))] if project else []
             log = state / f'launch-{time.time_ns()}.log'
-            metal = 'Metal 3.2' if metal_32 else 'automatic Metal version'
-            print(f'Launching UEFN with D3D12/Mullion ({metal}). Log: {log}', flush=True)
+            arguments = ROSETTA_ARGUMENTS if args.rosetta else ARGUMENTS
+            print(f'Launching UEFN with {graphics}. Log: {log}', flush=True)
             with log.open('xb') as output:
-                return subprocess.run([wine, editor, *target, *ARGUMENTS], env=env, cwd=(link / EDITOR).parent,
+                return subprocess.run([wine, editor, *target, *arguments], env=env, cwd=(link / EDITOR).parent,
                                       stdout=output, stderr=subprocess.STDOUT).returncode
         finally:
             for flag in ('-k', '-w'):

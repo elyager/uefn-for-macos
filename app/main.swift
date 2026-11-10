@@ -5,18 +5,18 @@ enum RuntimeProfile: Int, CaseIterable {
 
     var title: String {
         switch self {
-        case .rosetta: return "Rosetta"
+        case .rosetta: return "Rosetta 2 — MetalSharp"
         case .appleSilicon: return "Apple Silicon — Experimental"
         }
     }
 
     var launcher: String {
-        self == .rosetta ? "run-uefn.sh" : "run-native-uefn.sh"
+        self == .rosetta ? "run-metalsharp-rosetta.sh" : "run-native-uefn.sh"
     }
 
     var description: String {
         switch self {
-        case .rosetta: return "Sikarugir with D3DMetal. The preserved Rosetta workflow uses D3D12."
+        case .rosetta: return "MetalSharp Wine x86_64 with D3DMetal. Uses its own Wine profile and the installed Fortnite files."
         case .appleSilicon: return "ARM64 Wine + FEX with Madeira D3D12 → Metal. Earlier tests showed a black window; editor usability remains unverified."
         }
     }
@@ -115,7 +115,7 @@ final class Manager: NSObject, NSApplicationDelegate {
         scroll.documentView = output
         stack.addArrangedSubview(scroll)
         scroll.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-        append("Workspace: \(root.path)\n\nUse Check before Launch. Both options retain UEFN 42.30 and D3D12. Review the editor and logs to confirm startup and usability.\n")
+        append("Workspace: \(root.path)\n\nUse Check before Launch. Both options use the installed Fortnite and UEFN files with D3D12. Review the editor and logs to confirm startup and usability.\n")
         window.center()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)

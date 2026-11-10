@@ -7,8 +7,26 @@ Allow at least 8 GB of free space for downloading and preparing the Wine runtime
 in addition to the space occupied by Fortnite and your projects.
 
 1. Extract the ZIP. Open Terminal in the extracted `UEFN-Apple-Silicon` folder.
-2. Close any running UEFN editor. Run the following command with your own
-   Fortnite folder path.
+2. If you use CrossOver to get the files, install the Windows Epic Games
+   Launcher in a bottle. Sign in and install both **Fortnite** and **Unreal
+   Editor for Fortnite** from the Epic Library. Close Epic and any running
+   UEFN editor. List the installed builds:
+
+   ```sh
+   python3 bin/run-mullion-uefn.py --list-installs
+   ```
+
+   If there is one complete install, the launcher can find it automatically
+   on first launch. To select a bottle explicitly, or switch from a previously
+   saved folder, run:
+
+   ```sh
+   python3 bin/run-mullion-uefn.py --bottle "Epic Games Store"
+   ```
+
+   For a bottle outside CrossOver's default folder, pass its full path to
+   `--bottle`. If you already have a standalone copy of the Fortnite files,
+   point the launcher at that folder instead:
 
    ```sh
    python3 bin/run-mullion-uefn.py --game "/path/to/Fortnite"
@@ -16,7 +34,26 @@ in addition to the space occupied by Fortnite and your projects.
 
 3. Sign in to Epic with your own account. Open or create a project in UEFN.
    On subsequent launches, run `python3 bin/run-mullion-uefn.py` from the same
-   folder. The launcher remembers your Fortnite path. Use `--game` to change it.
+   folder. The launcher remembers your source. Use `--bottle` or `--game` to change it.
+
+To update, close UEFN and open the Epic Games Launcher for your saved bottle
+(or specify the bottle with `--bottle`):
+
+```sh
+python3 bin/run-mullion-uefn.py --open-updater
+```
+
+Install available updates for Fortnite and UEFN in Epic, then quit Epic before
+starting the editor. If the command cannot find the Epic shortcut, open it
+from the bottle in CrossOver. You can also turn on
+[Auto Update in Epic](https://www.epicgames.com/help/c-32735058/c-31292734/a12539006)
+under **Library → … → Manage** when that option is available. Epic downloads
+and applies the updates. The Apple
+Silicon launcher reads the updated files in place, so there is no second
+download or folder copy. Use `--list-installs` to verify the installed build.
+To switch between builds that already exist on disk, select their bottle or
+folder. This tool does not download arbitrary historical builds or manage
+standalone Unreal Engine installations.
 
 The launcher downloads and verifies the official MetalSharp Wine 6.0 ARM64
 archive on first use, then builds the Wine allocation fix locally. If you

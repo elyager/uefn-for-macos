@@ -17,6 +17,8 @@ from scripts.runtime.runtime import Runtime, safe_path
 
 PROFILE = ROOT / '.runtime/apple-silicon'
 MINIMUM_FREE_BYTES = 6 * 1024 ** 3
+ENGINE_DLL = 'FortniteGame/Binaries/Win64/UnrealEditorFortnite-Engine-Win64-Shipping.dll'
+LOG_REGISTRATION_FIX_SHA256 = '0320f718e0753cf20b48db3a74a06528590f88ca7d26adf7c9fd7e53e6ce2423'
 
 
 def profile_path(base, relative):
@@ -66,7 +68,15 @@ class NativeRuntime:
         version = tuple(int(part) for part in platform.mac_ver()[0].split('.')[:2])
         minimum = tuple(int(part) for part in self.manifest['minimum_macos'].split('.'))
         require(version >= minimum, 'This prepared snapshot requires macOS ' + self.manifest['minimum_macos'] + '+')
-        require(self.manifest.get('engine_variant') == 'original', 'Only the original Engine is retained')
+        engine_variant = self.manifest.get('engine_variant')
+        if engine_variant == 'log-registration-43.00':
+            engine_key = str((self.game / ENGINE_DLL).relative_to(self.base))
+            require(self.shared_game is None and self.manifest.get('uefn_version') == '43.00'
+                    and self.manifest.get('changelist') == 59596594
+                    and self.manifest['critical_files'].get(engine_key) == LOG_REGISTRATION_FIX_SHA256,
+                    'The 43.00 log registration fix requires the pinned Engine in a private game directory')
+        else:
+            require(engine_variant == 'original', 'Expected the original Engine or the pinned 43.00 fix')
         require((self.prefix / 'system.reg').is_file(), 'Native prefix is incomplete')
         for relative, expected in self.manifest['critical_files'].items():
             path = self.file_path(relative)

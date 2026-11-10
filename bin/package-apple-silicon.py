@@ -8,6 +8,7 @@ FILES = (
     ('docs/APPLE-SILICON-LAUNCHER.md', 'README.md'),
     ('bin/run-mullion-uefn.py', 'bin/run-mullion-uefn.py'),
     ('scripts/runtime/common.py', 'scripts/runtime/common.py'),
+    ('scripts/runtime/epic_bottle.py', 'scripts/runtime/epic_bottle.py'),
     ('scripts/runtime/wine_allocation_fix.py', 'scripts/runtime/wine_allocation_fix.py'),
 )
 

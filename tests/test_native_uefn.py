@@ -132,6 +132,23 @@ class NativeTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'original Engine'):
             self.check()
 
+    def test_log_registration_fix_requires_the_pinned_build_and_binary(self):
+        engine = self.base / 'prefix/drive_c/Program Files/Epic Games/Fortnite' / native.ENGINE_DLL
+        engine.parent.mkdir(parents=True)
+        self.engine.rename(engine)
+        digest = self.manifest['critical_files'].pop('prefix/engine.dll')
+        self.manifest['critical_files'][str(engine.relative_to(self.base))] = digest
+        self.manifest.update(engine_variant='log-registration-43.00', uefn_version='43.00',
+                             changelist=59596594, editor=str(engine.relative_to(self.base)))
+        self.save()
+        with self.assertRaisesRegex(RuntimeError, 'pinned Engine'):
+            self.check()
+        with patch.object(native, 'LOG_REGISTRATION_FIX_SHA256', digest):
+            self.check()
+            engine.write_bytes(b'changed')
+            with self.assertRaisesRegex(RuntimeError, 'file changed'):
+                self.check()
+
     def test_translated_host_is_rejected_before_runtime_execution(self):
         with patch.object(native.platform, 'system', return_value='Darwin'), \
              patch.object(native.platform, 'machine', return_value='x86_64'), \
