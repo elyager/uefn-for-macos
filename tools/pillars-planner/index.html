@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pillars Planner</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark">▦</span><div><strong>Pillars Planner</strong><small>PillarsTest recipe</small></div></div>
+    <div class="top-actions">
+      <label class="button secondary">Import recipe<input id="recipe-file" type="file" accept="application/json,.json" hidden></label>
+      <button id="export" class="button primary">Export recipe</button>
+    </div>
+  </header>
+  <main class="workspace">
+    <aside class="sidebar left-panel">
+      <div class="eyebrow">01 / REFERENCE</div>
+      <h1>Start with a sketch</h1>
+      <p>Upload an overhead PNG or JPEG, then set its scale. Drag the pillars to match your drawing.</p>
+      <label class="upload button secondary"><span id="sketch-name">Choose sketch</span><input id="sketch-file" type="file" accept="image/png,image/jpeg" hidden></label>
+      <div class="field">
+        <label for="distance">Known distance <span>cm</span></label>
+        <input id="distance" type="number" min="1" step="1" value="1536">
+      </div>
+      <button id="calibrate" class="button secondary full" disabled>Set two points</button>
+      <p class="hint" id="calibration-help">The first point is the map origin. The second points along Unreal +Y.</p>
+      <div class="field opacity-field"><label for="opacity">Sketch opacity <span id="opacity-value">55%</span></label><input id="opacity" type="range" min="0" max="100" value="55"></div>
+      <div class="divider"></div>
+      <div class="eyebrow">02 / MATCH</div>
+      <h2>Game rules</h2>
+      <div class="field"><label for="wood">Starting wood</label><input id="wood" type="number" min="0" step="1"></div>
+      <div class="field"><label for="interval">Loot every <span>seconds</span></label><input id="interval" type="number" min="0.1" step="0.1"></div>
+      <fieldset class="field loot-pool"><legend>Loot pool</legend><label><input type="checkbox" name="loot" value="pistol"> Pistol and ammo</label><label><input type="checkbox" name="loot" value="shield"> Small shield</label><label><input type="checkbox" name="loot" value="shockwave"> Shockwave</label></fieldset>
+      <div class="field"><label for="opponents">AI guards <span>max 7</span></label><input id="opponents" type="number" min="0" max="7" step="1"></div>
+      <div class="rule-summary">8 player slots · one life<br>Finite building · falls eliminate<br>Last survivor wins</div>
+      <p class="hint">Export records these rules for an MCP agent to apply in UEFN.</p>
+    </aside>
+    <section class="map-panel" aria-label="Map editor">
+      <div class="map-heading"><div><div class="eyebrow">03 / ARENA</div><h2>Overhead layout</h2></div><div class="map-actions"><button id="add-pillar" class="button secondary">+ Add pillar</button><button id="reset-view" class="button subtle">Fit map</button></div></div>
+      <div class="canvas-wrap"><canvas id="map" tabindex="0" aria-label="Pillar placement map"></canvas><div class="map-instructions" id="map-instructions">Select or drag a pillar</div></div>
+      <div class="map-footer"><span><i></i> 1 tile = 512 cm</span><span id="pillar-count"></span><span>Unreal XYZ · centimeters</span></div>
+      <div id="message" role="status" aria-live="polite"></div>
+    </section>
+    <aside class="sidebar right-panel">
+      <div class="eyebrow">04 / INSPECTOR</div><h2 id="selected-title">Select a pillar</h2>
+      <p id="selected-subtitle">Choose a platform on the map to edit its transform.</p>
+      <div id="inspector" hidden>
+        <div class="swatch-row"><span id="swatch" class="swatch"></span><span id="selected-id" class="mono"></span><button id="remove-pillar" class="text-button">Remove</button></div>
+        <div class="field-row"><div class="field"><label for="pos-x">X <span>cm</span></label><input id="pos-x" type="number" step="1"></div><div class="field"><label for="pos-y">Y <span>cm</span></label><input id="pos-y" type="number" step="1"></div></div>
+        <div class="field-row"><div class="field"><label for="pos-z">Deck Z <span>cm</span></label><input id="pos-z" type="number" step="1"></div><div class="field"><label for="facing">Facing <span>degrees</span></label><input id="facing" type="number" step="1"></div></div>
+        <div class="divider"></div><div class="section-title"><h3>Prop stack</h3><span>world Z in cm</span></div>
+        <div id="stack-fields"></div>
+        <p class="hint">The deck, spawn, guard and stack use stable actor names in the exported recipe.</p>
+      </div>
+    </aside>
+  </main>
+  <script type="module" src="app.mjs"></script>
+</body>
+</html>

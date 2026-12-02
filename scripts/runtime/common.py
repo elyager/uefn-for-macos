@@ -9,6 +9,7 @@ import subprocess
 
 ROOT = Path(os.environ.get('UEFN_PROJECT_ROOT', Path(__file__).resolve().parents[2])).resolve()
 EDITOR_NAME = 'UnrealEditorFortnite-Win64-Shipping.exe'
+UPDATE_PENDING = '.uefn-update-pending'
 
 
 def require(ok, message):

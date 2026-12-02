@@ -14,6 +14,7 @@ import time
 
 from scripts.runtime.common import ROOT, digest, exclusive_operation, require
 from scripts.runtime.runtime import Runtime, safe_path
+from scripts.runtime.telemetry import DecisionLog
 
 PROFILE = ROOT / '.runtime/apple-silicon'
 MINIMUM_FREE_BYTES = 6 * 1024 ** 3
@@ -149,6 +150,15 @@ class NativeRuntime:
             stamp = datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
             output = ROOT / 'logs' / ('native-' + stamp)
             output.mkdir(parents=True, mode=0o700)
+            decisions = DecisionLog(output / 'decisions.jsonl', 'apple-silicon')
+            decisions.decision('Runtime route', 'apple-silicon', ['apple-silicon', 'rosetta'],
+                               'The native launcher was invoked; the Windows editor uses FEX on an ARM64 host.', 'runtime')
+            decisions.decision('Editor renderer', 'D3D12', ['D3D12'],
+                               'The prepared profile requires D3D12 through Madeira and Metal.', 'graphics')
+            decisions.decision('Window observer', 'enabled' if window_probe else 'disabled',
+                               ['enabled', 'disabled'], 'Applied from --no-window-probe.', 'diagnostics')
+            decisions.decision('DLL tracing', 'enabled' if dll_logging else 'disabled',
+                               ['enabled', 'disabled'], 'Applied from --no-dll-logging.', 'diagnostics')
             for relative in ('home', 'docs', 'cache/metal'):
                 (work / relative).mkdir(parents=True, exist_ok=True)
             record = {'schema_version': 1, 'option': 'apple-silicon', 'command': command,
@@ -163,12 +173,16 @@ class NativeRuntime:
                     process = subprocess.Popen(command, cwd=self.game, env=env,
                                                stdout=stream, stderr=subprocess.STDOUT, start_new_session=True)
                     record['pid'] = process.pid
+                    decisions.emit('milestone', 'Editor process started', pid=process.pid)
                     (output / 'run.json').write_text(json.dumps(record, indent=2) + '\n')
                     print('UEFN PID ' + str(process.pid) + '; logs: ' + str(output), flush=True)
                     while process.poll() is None:
                         stopped = ('low_disk' if shutil.disk_usage(self.base).free < MINIMUM_FREE_BYTES else
                                    'timeout' if time.monotonic() - started >= timeout else None)
                         if stopped:
+                            decisions.decision('Execution guard', 'stop', ['continue', 'stop'],
+                                               'Less than 6 GiB free.' if stopped == 'low_disk' else
+                                               f'The {timeout}-second launch limit was reached.', 'shutdown')
                             stop_child(process)
                             break
                         time.sleep(2)
@@ -185,6 +199,7 @@ class NativeRuntime:
                            'finished_utc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
                            'verification_note': 'Process exit and readiness logs do not prove a usable editor.'})
             (output / 'run.json').write_text(json.dumps(record, indent=2) + '\n')
+            decisions.finish(code, stopped)
             print('Launcher exited ' + str(code) + '; inspect the editor and logs.')
             prune_logs(ROOT / 'logs', output)
             return 124 if stopped == 'timeout' else (1 if stopped else code)

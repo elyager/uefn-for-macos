@@ -6,7 +6,8 @@ UEFN for Apple Silicon — Test build
    authorization code or JSON response into the app's sign-in sheet.
 3. Click Install Fortnite + UEFN. The app downloads the Windows versions
    from Epic into one folder and checks them against Epic's manifests.
-4. Click Launch UEFN. The first launch downloads the pinned MetalSharp Wine
+4. Choose DX12 / SM6 (default) or DX11 / SM5 under Renderer, then click
+   Launch UEFN. The first launch downloads the pinned MetalSharp Wine
    6.0 ARM64 archive (about 1.3 GB), applies the included Lore QUIC fix,
    and prepares its own Wine profile.
    If runtime setup fails after download, the next attempt reuses the verified
@@ -19,15 +20,30 @@ Apple Silicon, macOS 15 or later, internet access, and enough free space for
 the current Fortnite and UEFN builds. Budget 120 GB or more. The download
 tool checks actual space requirements for each build.
 
-Update Fortnite + UEFN fetches the current matching Epic builds. A new build
-can require a full download. Repair Download re-downloads the managed files.
-Use Existing Files lets you open a separate Windows Fortnite folder that
-already includes UEFN. Update and Repair apply to the app's managed copy.
-To install a newer launcher build, quit the app and replace it in Applications.
+Update Fortnite + UEFN reuses files and chunks from the installed builds.
+For a folder selected with Use Existing Files, the first update asks for the
+folder containing both Epic manifests for the installed builds. For an Epic
+Games Launcher installation, look in the Fortnite folder's .egstore directory.
+The update applies to the selected Fortnite folder. Legendary shows how much
+it needs to download in the app log. If interrupted, click Resume Fortnite +
+UEFN Download. Repair Download re-downloads the app's managed copy.
+In Developer ID builds, click Update Launcher in the main window to check for
+an update, install it, and reopen the launcher. Automatic checks also show an
+Install Update prompt when a new launcher version is available.
 
-The launcher applies D3D12 through Mullion, Low quality, 50% resolution
-scale, a 30 FPS preference, VSync off, Realtime Viewport off, and a
-persistent shader cache. It uses ARM64 Wine and FEX for the Windows editor.
+The first launch installs the editor settings captured from a UEFN 43.00
+MetalSharp profile. They include Low quality, 50% viewport resolution, a
+60 FPS editor cap, a 30 FPS game preference, VSync off, Realtime Viewport
+off, a single Unlit viewport, and custom keyboard shortcuts.
+Replacing the app in Applications keeps the existing profile and your
+saved changes. The launcher uses ARM64 Wine and FEX with Mullion. Each renderer
+keeps its own shader cache so switching preserves the cached shaders.
+
+Lower file watcher CPU (experimental) is on by default. Wine checks for file
+changes every 500 ms to reduce background CPU. The watcher can miss files
+created and deleted between polls. A longer test also hit a rename-notification
+timeout. For faster file detection, clear the checkbox and relaunch UEFN to
+check every 50 ms.
 
 Show Data Folder opens the app's local data and launch logs. Keep your own
 copy of any test projects. Installation, Epic updates, editor behavior, and

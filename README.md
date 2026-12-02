@@ -53,6 +53,14 @@ El candidato Madeira de quiet logging pasó 95 checks gráficos en cuatro config
 
 ## 2. Manager
 
+### Dashboard local
+
+`python3 -m scripts.dashboard` abre un servidor local en [127.0.0.1:8765](http://127.0.0.1:8765/)
+para consultar ejecuciones, tiempos, opciones y decisiones, CPU/memoria del editor y logs.
+Los nuevos lanzamientos nativos y MetalSharp guardan recibos de decisiones; las ejecuciones
+anteriores muestran ajustes reconstruidos sin inventar la hora de la decisión.
+Consulte las [instrucciones del dashboard](tools/runtime-dashboard/README.md).
+
 ```sh
 ./bin/build-app.sh
 open "build/UEFN Manager.app"

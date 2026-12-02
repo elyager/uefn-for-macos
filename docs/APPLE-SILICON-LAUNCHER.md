@@ -63,17 +63,37 @@ The runtime, Wine prefix, logs, and persistent shader cache live under
 source and instructions. Each user supplies their own Fortnite files, project
 files and Epic sign-in.
 
-Every launch uses D3D12 through Mullion, a persistent shader cache, and the
-tested launch flags. The launcher sets Realtime Viewport off for saved level
-viewports and seeds the single- and four-pane layouts. It also sets Low
-scalability, a saved resolution scale of 50%, a saved frame limit of 30 FPS,
-and VSync off. The frame limit and resolution scale are preferences. UEFN can
-apply separate viewport overrides.
+Directory polling defaults to 500 ms to reduce background CPU. External file
+changes can take about half a second to appear. The watcher can miss files
+created and deleted between polls. Local tests detected 5–7 of 40 files that
+existed for 60 ms at 500 ms and all 40 at 50 ms.
+Persistent create, edit, rename, delete, burst changes and atomic saves passed
+the short test. One longer run timed out waiting three seconds for a rename
+notification.
+
+For faster file detection, relaunch with `--directory-poll-ms 50` or clear
+**Lower file watcher CPU (experimental)** in the Mac app before launching UEFN.
+The app remembers your selection. The launcher checks both wineserver loader
+paths, patches the pinned ARM64 Wine 6.0 code, verifies each replacement
+signature, and rejects unknown runtime versions. `--check` verifies the
+requested interval. Include `--directory-poll-ms 50` if you prepared the
+shorter interval.
+
+In the standalone Mac app, choose **DX12 / SM6** or **DX11 / SM5** from
+**Renderer** before clicking **Launch UEFN**. The app remembers the choice.
+The default is DX12 / SM6 for high-end rendering previews. On the command line,
+use `--renderer d3d11` or `--renderer d3d12`. Each renderer uses its own
+persistent Mullion shader cache.
+
+A new Wine profile receives the editor settings captured
+from UEFN 43.00. They include Low quality, 50% viewport resolution, a 60 FPS
+editor cap, a 30 FPS game preference, VSync and Realtime Viewport off,
+a single Unlit viewport, and custom keyboard shortcuts. The launcher keeps
+existing settings folders so preferences saved in UEFN persist across launches.
 
 On macOS 15 through 26, the launcher selects Mullion's Metal 3.2 shader path
 and uses a separate persistent cache. On macOS 27 and later, Mullion selects
-the Metal version automatically. Both use Direct3D 12. The pinned Wine
-release has a macOS 15 minimum.
+the Metal version automatically. The pinned Wine release has a macOS 15 minimum.
 
 This is an experimental compatibility launcher. The original test used UEFN
 42.30 on macOS 27.0. The macOS 15 through 26 configuration targets those
@@ -82,3 +102,35 @@ Future Fortnite updates need their own verification. The `--prepare-only`
 option initializes the runtime and preferences without opening the editor.
 
 [MetalSharp Wine 6.0 release](https://github.com/metalsharp/MetalSharp-Wine/releases/tag/v6.0)
+
+## Publish a standalone launcher release
+
+The Developer ID DMG checks [the public release feed](https://github.com/elyager/uefn-for-macos-releases/releases/latest/download/appcast.xml) while the launcher runs. The DMG and its appcast are release assets in the [downloads repository](https://github.com/elyager/uefn-for-macos-releases/releases).
+
+1. Increase both the visible version and `CFBundleVersion` for each release. Build the signed DMG with the project's Developer ID Application identity.
+
+   ```sh
+   UEFN_VERSION=0.1.10 UEFN_BUILD_NUMBER=11 \
+     UEFN_SIGNING_IDENTITY='Developer ID Application: ERIK ELYAGER (5B5828RKLU)' \
+     bash bin/build-metalsharp-dmg.sh
+   ```
+
+2. Submit the signed DMG with the active App Store Connect credentials in `asc`. After Apple reports `Accepted`, staple and validate the ticket.
+
+   ```sh
+   dmg=build/UEFN-for-Apple-Silicon-0.1.10-Developer-ID.dmg
+   asc notarization submit --file "$dmg" --wait
+   xcrun stapler staple "$dmg"
+   xcrun stapler validate "$dmg"
+   ```
+
+   For [a named `notarytool` Keychain profile](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow), set `UEFN_NOTARY_PROFILE` to that profile's name in step 1. The build script then submits and staples the DMG.
+
+3. Prepare the signed `appcast.xml` from the notarized DMG and your release notes. This uses the Sparkle private key stored in the Mac Keychain under the account `com.elyager.uefn-metalsharp`.
+
+   ```sh
+   bash bin/prepare-metalsharp-release.sh \
+     build/UEFN-for-Apple-Silicon-0.1.10-Developer-ID.dmg release-notes.md
+   ```
+
+4. Run the printed command to upload both assets to a GitHub draft. Review the draft, then publish it as the latest release. Use the stable feed URL to verify that it serves the new appcast and that the appcast points to the versioned DMG.

@@ -217,6 +217,11 @@ class NativeTests(unittest.TestCase):
         self.assertEqual(receipt['diagnostics'], {key: env.get(key) for key in (
             'DYLD_INSERT_LIBRARIES', 'UEFN_WINDOW_PROBE', 'WINEDEBUG',
             'VKMT_WOW64_SYNC_METRICS', 'MADEIRA_FRAME_STATS', 'FEX_SILENTLOG')})
+        events = [json.loads(line) for line in next((self.base / 'logs').glob('native-*/decisions.jsonl')).read_text().splitlines()]
+        choices = {event['title']: event['selected'] for event in events if event['kind'] == 'decision'}
+        self.assertEqual(choices, {'Runtime route': 'apple-silicon', 'Editor renderer': 'D3D12',
+                                   'Window observer': 'disabled', 'DLL tracing': 'disabled'})
+        self.assertEqual(events[-1]['exit_code'], 0)
 
     def test_default_project_and_arguments_preserved(self):
         command = native.NativeRuntime(self.base).command()

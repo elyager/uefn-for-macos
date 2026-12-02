@@ -8,8 +8,16 @@ FILES = (
     ('docs/APPLE-SILICON-LAUNCHER.md', 'README.md'),
     ('bin/run-mullion-uefn.py', 'bin/run-mullion-uefn.py'),
     ('scripts/runtime/common.py', 'scripts/runtime/common.py'),
+    ('scripts/runtime/telemetry.py', 'scripts/runtime/telemetry.py'),
     ('scripts/runtime/epic_bottle.py', 'scripts/runtime/epic_bottle.py'),
     ('scripts/runtime/wine_allocation_fix.py', 'scripts/runtime/wine_allocation_fix.py'),
+    ('scripts/runtime/wine_watcher_fix.py', 'scripts/runtime/wine_watcher_fix.py'),
+    *(
+        (f'config/uefn-editor-defaults/{name}', f'config/uefn-editor-defaults/{name}')
+        for name in ('UnrealEditorFortnite/Editor.ini', 'UnrealEditorFortnite/GameUserSettings.ini',
+                     'UnrealEditorFortnite/EditorPerProjectUserSettings.ini',
+                     'UnrealEngine/EditorSettings.ini', 'UnrealEngine/EditorKeyBindings.ini')
+    ),
     *(
         (f'scripts/runtime/lore-winsock/{name}', f'scripts/runtime/lore-winsock/{name}')
         for name in ('ws2_32.dll', 'lore-udp-compat.patch', 'README.md', 'LICENSE', 'COPYING.LIB')

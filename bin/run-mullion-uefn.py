@@ -5,7 +5,6 @@ import json
 import os
 from pathlib import Path, PureWindowsPath
 import platform
-import re
 import shutil
 import subprocess
 import sys
@@ -13,9 +12,11 @@ import tempfile
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from scripts.runtime.common import EDITOR_NAME, ROOT, digest, exclusive_operation, require
+from scripts.runtime.common import EDITOR_NAME, ROOT, UPDATE_PENDING, digest, exclusive_operation, require
 from scripts.runtime.epic_bottle import bottle_path, bottles, editor_installs, updater_shortcut
 from scripts.runtime.wine_allocation_fix import build, has_expected_patch
+from scripts.runtime.wine_watcher_fix import SERVER_PATHS, install as install_watchers, poll_interval
+from scripts.runtime.telemetry import DecisionLog
 
 ARCHIVE_NAME = 'MetalSharp-Wine-6.0-arm64.zip'
 ARCHIVE_SHA256 = '25f7dff91000c03c835b800980878acb12c1f952a4b7853f77de7f21fb87046f'
@@ -30,11 +31,11 @@ MINIMUM_MACOS = 15
 METAL_4_MACOS = 27
 EDITOR = Path('FortniteGame/Binaries/Win64') / EDITOR_NAME
 GAME_LINK = Path('drive_c/Program Files/Epic Games/Fortnite')
-ARGUMENTS = ('-d3d12', '-r.RayTracing=0', '-nohighdpi', '-nocefaccelpaint', '--disable-stack-profiler')
-ROSETTA_ARGUMENTS = (*ARGUMENTS, '-ExecCmds=Valkyrie.SyncModule.EnableURCScratchTransport 1')
-VIEWPORT_SECTION = '/Script/UnrealEd.LevelEditorViewportSettings'
-SCALABILITY = ('ViewDistance', 'AntiAliasing', 'Shadow', 'GlobalIllumination', 'Reflection',
-               'PostProcess', 'Texture', 'Effects', 'Foliage', 'Shading', 'Landscape')
+DEFAULT_RENDERER = 'd3d12'
+DEFAULT_DIRECTORY_POLL_MS = 500
+RENDERER_FLAGS = {'d3d12': ('-d3d12',), 'd3d11': ('-dx11', '-sm5')}
+EDITOR_FLAGS = ('-r.RayTracing=0', '-nohighdpi', '-nocefaccelpaint', '--disable-stack-profiler')
+EDITOR_DEFAULTS = ROOT / 'config/uefn-editor-defaults'
 
 
 def runtime_path(state, rosetta):
@@ -54,7 +55,7 @@ def install_lore_winsock(target):
         patched.replace(target)
 
 
-def verify_runtime(runtime, rosetta):
+def verify_runtime(runtime, rosetta, directory_poll_ms=DEFAULT_DIRECTORY_POLL_MS):
     if rosetta:
         for name in ('wine', 'wineserver'):
             binary = runtime / 'Contents/MacOS' / name
@@ -67,9 +68,14 @@ def verify_runtime(runtime, rosetta):
         subprocess.run(['/usr/bin/codesign', '--verify', '--strict', str(ntdll)], check=True)
         require(digest(runtime / ARM64_WINSOCK) == PATCHED_WINSOCK_SHA256,
                 'MetalSharp Winsock patch missing or invalid. Run the launcher to prepare the runtime.')
+        for relative in SERVER_PATHS:
+            server = runtime / relative
+            require(poll_interval(server) == directory_poll_ms,
+                    'Wine directory polling differs from the selected mode. Run the launcher to prepare it.')
+            subprocess.run(['/usr/bin/codesign', '--verify', '--strict', str(server)], check=True)
 
 
-def prepare_runtime(state, archive, rosetta):
+def prepare_runtime(state, archive, rosetta, directory_poll_ms=DEFAULT_DIRECTORY_POLL_MS):
     runtime = runtime_path(state, rosetta)
     archive_name = ROSETTA_ARCHIVE_NAME if rosetta else ARCHIVE_NAME
     checksum = ROSETTA_ARCHIVE_SHA256 if rosetta else ARCHIVE_SHA256
@@ -94,75 +100,52 @@ def prepare_runtime(state, archive, rosetta):
             subprocess.run(['/usr/bin/ditto', '-x', '-k', str(archive), str(stage)], check=True)
             app = stage / runtime.name
             if not rosetta:
-                subprocess.run(['/usr/bin/codesign', '--verify', '--strict', str(app)], check=True)
+                # The exact SHA-256-pinned ARM64 archive has an invalid outer
+                # bundle signature. Verify the locally patched code below.
                 patched = stage / 'patched-ntdll.so'
                 build(app / ARM64_NTDLL, patched)
                 patched.replace(app / ARM64_NTDLL)
                 install_lore_winsock(app / ARM64_WINSOCK)
-            verify_runtime(app, rosetta)
+                install_watchers(app, directory_poll_ms)
+            verify_runtime(app, rosetta, directory_poll_ms)
             app.rename(runtime)
             if cached_archive is not None:
                 cached_archive.unlink()
     else:
         if not rosetta:
             install_lore_winsock(runtime / ARM64_WINSOCK)
-        verify_runtime(runtime, rosetta)
+            install_watchers(runtime, directory_poll_ms)
+        verify_runtime(runtime, rosetta, directory_poll_ms)
     return runtime / 'Contents'
 
 
-def edit_ini(path, section, values):
-    data = path.read_bytes() if path.exists() else b''
-    newline = '\r\n' if b'\r\n' in data else '\n'
-    source = data.decode('utf-8', errors='surrogateescape')
-    lines = source.splitlines()
-    header = f'[{section}]'
-    if header in lines:
-        start = lines.index(header) + 1
-        end = next((i for i in range(start, len(lines)) if lines[i].startswith('[')), len(lines))
-    else:
-        lines.extend(['', header])
-        start = end = len(lines)
-    lines[start:end] = values(lines[start:end])
-    result = (newline.join(lines) + newline).encode('utf-8', errors='surrogateescape')
-    if result != data:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as temp:
-            temp.write(result)
-        Path(temp.name).replace(path)
+def engine_settings_version(game):
+    if game is not None:
+        try:
+            build = json.loads((game / 'Engine/Build/Build.version').read_text(encoding='utf-8-sig'))
+            return f'{int(build["MajorVersion"])}.{int(build["MinorVersion"])}'
+        except (OSError, ValueError, TypeError, KeyError):
+            pass
+    return '6.0'  # UEFN 43.00, also used when preparing without a game folder.
 
 
-def set_values(lines, pairs):
-    return [line for line in lines if line.split('=', 1)[0] not in pairs] + [
-        f'{key}={value}' for key, value in pairs.items()
-    ]
-
-
-def realtime_off(lines):
-    output = []
-    for line in lines:
-        if line.startswith('PerInstanceSettings='):
-            line, count = re.subn(r'\bbIsRealtime=True\b', 'bIsRealtime=False', line)
-            if not count and 'bIsRealtime=' not in line:
-                line = line.replace('ConfigSettings=(', 'ConfigSettings=(bIsRealtime=False,', 1)
-        output.append(line)
-    # Seed the perspective viewports used by the single- and four-pane layouts.
-    for viewport in ('Viewport 1', 'Viewport 2'):
-        for layout, index in (('OnePane', 0), ('FourPanes2x2', 1)):
-            key = f'ConfigName="{layout}.{viewport}.Viewport{index}"'
-            if not any(key in line for line in output):
-                output.append(f'PerInstanceSettings=({key},ConfigSettings=(bIsRealtime=False))')
-    return output
-
-
-def apply_defaults(config):
-    edit_ini(config / 'EditorPerProjectUserSettings.ini', VIEWPORT_SECTION, realtime_off)
-    settings = config / 'GameUserSettings.ini'
-    edit_ini(settings, 'ScalabilityGroups', lambda lines: set_values(lines, {
-        'sg.ResolutionQuality': '50', **{f'sg.{group}Quality': '0' for group in SCALABILITY},
-    }))
-    edit_ini(settings, '/Script/FortniteGame.FortGameUserSettings', lambda lines: set_values(lines, {
-        'bUseVSync': 'False', 'FrameRateLimit': '30.000000',
-    }))
+def install_editor_defaults(prefix, local_app_data, game):
+    locations = (
+        ('UnrealEditorFortnite', local_app_data / 'UnrealEditorFortnite'),
+        ('UnrealEngine', local_app_data / 'UnrealEngine' / engine_settings_version(game)),
+    )
+    for profile, location in locations:
+        config = (location / 'Saved/Config/WindowsEditor').resolve()
+        require(config.is_relative_to(prefix), 'Editor settings point outside the Wine prefix')
+        if config.is_dir():
+            continue
+        config.parent.mkdir(parents=True, exist_ok=True)
+        # Publish the whole directory at once so a failed copy can be retried.
+        with tempfile.TemporaryDirectory(dir=config.parent) as work:
+            staged = Path(work) / config.name
+            shutil.copytree(EDITOR_DEFAULTS / profile, staged)
+            staged.rename(config)
+        print(f'Installed bundled {profile} settings.', flush=True)
 
 
 def main():
@@ -176,9 +159,13 @@ def main():
     mode.add_argument('--prepare-only', action='store_true', help='Prepare the runtime and defaults without opening UEFN')
     mode.add_argument('--check', action='store_true', help='Verify the prepared runtime and game without launching UEFN')
     parser.add_argument('--rosetta', action='store_true', help='Use MetalSharp x86_64 Wine and D3DMetal')
+    parser.add_argument('--renderer', choices=RENDERER_FLAGS, default=DEFAULT_RENDERER,
+                        help='Select DX12 / SM6 (default) or DX11 / SM5')
     parser.add_argument('--project', type=Path, help='Optional existing .uefnproject file')
     parser.add_argument('--runtime-archive', type=Path, help='Use an already downloaded official Wine ZIP')
     parser.add_argument('--state-dir', type=Path, help='Parent directory for the launcher profile')
+    parser.add_argument('--directory-poll-ms', type=int, choices=(50, 500), default=DEFAULT_DIRECTORY_POLL_MS,
+                        help='Directory polling in ms (default %(default)s). Use 50 for faster file detection.')
     args = parser.parse_args()
     if args.game and (args.list_installs or args.open_updater):
         parser.error('--list-installs and --open-updater use bottles, not --game')
@@ -242,23 +229,34 @@ def main():
     if args.check:
         runtime = runtime_path(state, args.rosetta)
         require(runtime.is_dir(), f'Runtime missing at {runtime}. Run with --prepare-only first.')
-        verify_runtime(runtime, args.rosetta)
+        verify_runtime(runtime, args.rosetta, args.directory_poll_ms)
         print(f'Runtime and UEFN executable checks passed. Game: {game}')
         return 0
 
     # Coordinate with the test launcher in a checkout, and with other copies of this package.
     state.mkdir(parents=True, exist_ok=True)
     with exclusive_operation(lock_root), tempfile.TemporaryFile() as setup_log:
-        app = prepare_runtime(state, args.runtime_archive, args.rosetta)
+        if game is not None:
+            require(not (game / UPDATE_PENDING).exists(), 'Finish the Fortnite and UEFN update before launching.')
+        app = prepare_runtime(state, args.runtime_archive, args.rosetta, args.directory_poll_ms)
+        if not args.rosetta:
+            polling_description = ('lower CPU, short-lived files may be missed' if args.directory_poll_ms == 500
+                                   else 'faster file detection')
+            print(f'Directory polling: {args.directory_poll_ms} ms ({polling_description})', flush=True)
         wine, server = (str(app / 'MacOS' / name) for name in ('wine', 'wineserver'))
-        prefix, cache, wine_home = (state / name for name in ('prefix', 'cache/mullion', 'home'))
+        prefix, wine_home = state / 'prefix', state / 'home'
         wine_home.mkdir(parents=True, exist_ok=True)
+        renderer = args.renderer.upper()
+        renderer_flags = RENDERER_FLAGS[args.renderer]
+        arguments = (*renderer_flags, *EDITOR_FLAGS)
         env = {'PATH': '/usr/bin:/bin:/usr/sbin:/sbin', 'HOME': str(wine_home), 'TMPDIR': '/private/tmp',
                'WINEPREFIX': str(prefix), 'WINESERVER': server, 'WINEDEBUG': '-all'}
         if args.rosetta:
+            arguments += ('-ExecCmds=Valkyrie.SyncModule.EnableURCScratchTransport 1',)
             env.update(GRAPHICS_BACKEND='d3dmetal')
-            graphics = 'D3D12/D3DMetal via Rosetta 2'
+            graphics = f'{renderer}/D3DMetal via Rosetta 2'
         else:
+            cache = state / 'cache' / ('mullion-sm5' if args.renderer == 'd3d11' else 'mullion')
             metal_32 = macos < METAL_4_MACOS
             if metal_32:
                 cache = cache / 'metal-3.2'
@@ -267,7 +265,7 @@ def main():
             env.update(GRAPHICS_BACKEND='dxmt', DXMT_RUNTIME_DIR=str(app / 'lib/mullion'),
                        MULLION_SHADER_CACHE='1', MULLION_SHADER_CACHE_PATH=str(cache))
             metal = 'Metal 3.2' if metal_32 else 'automatic Metal version'
-            graphics = f'D3D12/Mullion ({metal})'
+            graphics = f'{renderer}/Mullion ({metal})'
         try:
             if not (prefix / 'system.reg').exists():
                 subprocess.run([wine, 'wineboot', '-i'], env=env, cwd=state,
@@ -278,10 +276,8 @@ def main():
                                             env=env, cwd=state, text=True, timeout=30).strip()
             windows = PureWindowsPath(local)
             require(windows.drive.lower() == 'c:' and len(windows.parts) > 1, 'Wine did not resolve LocalAppData')
-            config = (prefix / 'drive_c' / Path(*windows.parts[1:]) /
-                      'UnrealEditorFortnite/Saved/Config/WindowsEditor').resolve()
-            require(config.is_relative_to(prefix), 'LocalAppData points outside the Wine prefix')
-            apply_defaults(config)
+            local_app_data = prefix / 'drive_c' / Path(*windows.parts[1:])
+            install_editor_defaults(prefix, local_app_data, game)
             if game is not None:
                 settings = {'game': str(game)}
                 if selected_bottle:
@@ -301,11 +297,25 @@ def main():
             editor = 'C:\\' + str(PureWindowsPath(GAME_LINK.relative_to('drive_c') / EDITOR))
             target = ['Z:' + str(PureWindowsPath(project))] if project else []
             log = state / f'launch-{time.time_ns()}.log'
-            arguments = ROSETTA_ARGUMENTS if args.rosetta else ARGUMENTS
+            decisions = DecisionLog(log.with_suffix('.decisions.jsonl'),
+                                    'metalsharp-rosetta' if args.rosetta else 'metalsharp-arm64')
+            decisions.decision('Runtime route', 'rosetta' if args.rosetta else 'apple-silicon',
+                               ['apple-silicon', 'rosetta'], 'Applied from the --rosetta launch option.', 'runtime')
+            decisions.decision('Editor renderer', renderer, [option.upper() for option in RENDERER_FLAGS],
+                               f'The launcher applies {" ".join(renderer_flags)} with {graphics}.', 'graphics')
+            if not args.rosetta:
+                decisions.decision('Metal shader target', 'Metal 3.2' if metal_32 else 'automatic',
+                                   ['Metal 3.2', 'automatic'],
+                                   f'macOS {macos}: Metal 3.2 below macOS {METAL_4_MACOS}; automatic otherwise.', 'graphics')
+                decisions.decision('Directory polling', str(args.directory_poll_ms) + ' ms', ['50 ms', '500 ms'],
+                                   '500 ms is the default and can miss short-lived files.', 'performance')
+            decisions.emit('milestone', 'Editor process starting')
             print(f'Launching UEFN with {graphics}. Log: {log}', flush=True)
             with log.open('xb') as output:
-                return subprocess.run([wine, editor, *target, *arguments], env=env, cwd=(link / EDITOR).parent,
+                code = subprocess.run([wine, editor, *target, *arguments], env=env, cwd=(link / EDITOR).parent,
                                       stdout=output, stderr=subprocess.STDOUT).returncode
+            decisions.finish(code)
+            return code
         finally:
             for flag in ('-k', '-w'):
                 subprocess.run([server, flag], env=env, cwd=state,
