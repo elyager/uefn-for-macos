@@ -86,7 +86,7 @@ use `--renderer d3d11` or `--renderer d3d12`. Each renderer uses its own
 persistent Mullion shader cache.
 
 A new Wine profile receives the editor settings captured
-from UEFN 43.00. They include Low quality, 50% viewport resolution, a 60 FPS
+from UEFN 43.00. They include Low quality, 40% viewport resolution, a 60 FPS
 editor cap, a 30 FPS game preference, VSync and Realtime Viewport off,
 a single Unlit viewport, and custom keyboard shortcuts. The launcher keeps
 existing settings folders so preferences saved in UEFN persist across launches.

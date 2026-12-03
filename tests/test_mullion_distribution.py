@@ -229,7 +229,8 @@ class EditorDefaultsTests(unittest.TestCase):
             config = local / 'UnrealEditorFortnite/Saved/Config/WindowsEditor'
             editor = (config / 'Editor.ini').read_text()
             self.assertIn('t.MaxFPS=60\n', editor)
-            self.assertIn('r.Editor.Viewport.ScreenPercentage=50\n', editor)
+            self.assertIn('r.Editor.Viewport.ScreenPercentage=40\n', editor)
+            self.assertIn('r.ScreenPercentage=40\n', editor)
             self.assertIn('FrameRateLimit=30.000000\n', (config / 'GameUserSettings.ini').read_text())
             viewports = (config / 'EditorPerProjectUserSettings.ini').read_text()
             self.assertIn('Viewport 1.LayoutType=OnePane\n', viewports)
@@ -238,7 +239,9 @@ class EditorDefaultsTests(unittest.TestCase):
                 self.assertIn('PerspViewModeIndex=VMI_Unlit,', entry)
             self.assertEqual(viewports.count('bIsRealtime=False'), 9)
             shared = local / 'UnrealEngine/6.1/Saved/Config/WindowsEditor'
-            self.assertIn('ManualScreenPercentage=50.000000\n', (shared / 'EditorSettings.ini').read_text())
+            settings = (shared / 'EditorSettings.ini').read_text()
+            self.assertIn('ManualScreenPercentage=40.000000\n', settings)
+            self.assertIn('sg.ResolutionQuality=40\n', settings)
             self.assertIn('~Quote~SaveAsset~Quote~', (shared / 'EditorKeyBindings.ini').read_text())
 
     def test_existing_profile_keeps_changed_and_removed_settings(self):

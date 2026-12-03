@@ -4,8 +4,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 PYTHON="${UEFN_BUILD_PYTHON:-python3.11}"
 SIGNING_IDENTITY="${UEFN_SIGNING_IDENTITY:--}"
-VERSION="${UEFN_VERSION:-0.1.10}"
-BUILD_NUMBER="${UEFN_BUILD_NUMBER:-11}"
+VERSION="${UEFN_VERSION:-0.1.11}"
+BUILD_NUMBER="${UEFN_BUILD_NUMBER:-12}"
 BUILD="${UEFN_BUILD_DIR:-$ROOT/build}"
 NOTARY_PROFILE="${UEFN_NOTARY_PROFILE:-}"
 if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || ! "$BUILD_NUMBER" =~ ^[1-9][0-9]*$ ]]; then

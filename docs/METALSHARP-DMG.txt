@@ -32,7 +32,7 @@ an update, install it, and reopen the launcher. Automatic checks also show an
 Install Update prompt when a new launcher version is available.
 
 The first launch installs the editor settings captured from a UEFN 43.00
-MetalSharp profile. They include Low quality, 50% viewport resolution, a
+MetalSharp profile. They include Low quality, 40% viewport resolution, a
 60 FPS editor cap, a 30 FPS game preference, VSync off, Realtime Viewport
 off, a single Unlit viewport, and custom keyboard shortcuts.
 Replacing the app in Applications keeps the existing profile and your
