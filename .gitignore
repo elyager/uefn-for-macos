@@ -4,3 +4,8 @@ __pycache__/
 *.pyc
 build/
 .DS_Store
+video/journey/node_modules/
+video/journey/.venv/
+video/journey/.venv-kokoro/
+video/journey/.audio/
+video/journey/.stills/

@@ -1,0 +1,236 @@
+{
+  "fps": 30,
+  "scenes": [
+    {
+      "id": "hook",
+      "chapter": "SEP 2026 // MISSION",
+      "from": 0,
+      "to": 354,
+      "lines": [
+        {
+          "text": "September, twenty twenty-six.",
+          "from": 48,
+          "to": 98
+        },
+        {
+          "text": "One question: can Unreal Editor for Fortnite, a Windows-only, DirectX twelve app, run natively on an Apple Silicon Mac?",
+          "from": 104,
+          "to": 335
+        }
+      ]
+    },
+    {
+      "id": "start",
+      "chapter": "SEP 2026 // RULES",
+      "from": 354,
+      "to": 575,
+      "lines": [
+        {
+          "text": "Rosetta already worked.",
+          "from": 354,
+          "to": 391
+        },
+        {
+          "text": "But we wanted true ARM64. No Rosetta. No CrossOver. DirectX twelve only.",
+          "from": 396,
+          "to": 556
+        }
+      ]
+    },
+    {
+      "id": "paths",
+      "chapter": "SEP-OCT // PATHS",
+      "from": 575,
+      "to": 1011,
+      "lines": [
+        {
+          "text": "So we explored every road.",
+          "from": 575,
+          "to": 619
+        },
+        {
+          "text": "VKD3D over MoltenVK lacked Shader Model six features.",
+          "from": 624,
+          "to": 754
+        },
+        {
+          "text": "Madeira took D3D12 straight to Metal, with FEX translating the x64 editor inside ARM64 Wine.",
+          "from": 759,
+          "to": 992
+        }
+      ]
+    },
+    {
+      "id": "wall",
+      "chapter": "OCT 2026 // THE WALL",
+      "from": 1011,
+      "to": 1368,
+      "lines": [
+        {
+          "text": "Windows came up white, then black.",
+          "from": 1011,
+          "to": 1063
+        },
+        {
+          "text": "On October fourth, a FEX callback fix finally put the map on screen.",
+          "from": 1069,
+          "to": 1190
+        },
+        {
+          "text": "But startup took eleven minutes, memory hit forty-three gigabytes, and every click took forever.",
+          "from": 1196,
+          "to": 1349
+        }
+      ]
+    },
+    {
+      "id": "fixes",
+      "chapter": "OCT-NOV // BUG HUNT",
+      "from": 1368,
+      "to": 1708,
+      "lines": [
+        {
+          "text": "Bug by bug, we pushed.",
+          "from": 1368,
+          "to": 1406
+        },
+        {
+          "text": "A compressed-texture fix took graphics errors from five thousand to zero.",
+          "from": 1411,
+          "to": 1529
+        },
+        {
+          "text": "A Winsock patch fixed Lore uploads.",
+          "from": 1534,
+          "to": 1594
+        },
+        {
+          "text": "And on November ninth, we saved our first edited map.",
+          "from": 1600,
+          "to": 1689
+        }
+      ]
+    },
+    {
+      "id": "pivot",
+      "chapter": "NOV-DEC // PIVOT",
+      "from": 1708,
+      "to": 2082,
+      "lines": [
+        {
+          "text": "Then, the pivot: MetalSharp Wine, with Mullion, a DirectX to Metal layer.",
+          "from": 1708,
+          "to": 1838
+        },
+        {
+          "text": "Engine start fell from a thousand seconds to sixty-five.",
+          "from": 1844,
+          "to": 1938
+        },
+        {
+          "text": "Projects opened in seventeen, at up to fifty-six frames per second.",
+          "from": 1943,
+          "to": 2063
+        }
+      ]
+    },
+    {
+      "id": "bench",
+      "chapter": "DEC 8 // BENCHMARKS",
+      "from": 2082,
+      "to": 2637,
+      "lines": [
+        {
+          "text": "On December eighth, we built a benchmark harness and measured everything.",
+          "from": 2082,
+          "to": 2192
+        },
+        {
+          "text": "FSEvents replaced Wine's file polling. Sixteen-K pages. Tuned FEX profiles. No orphan processes.",
+          "from": 2197,
+          "to": 2419
+        },
+        {
+          "text": "Editor ready: ninety-four seconds, down to fifty-four.",
+          "from": 2425,
+          "to": 2515
+        },
+        {
+          "text": "Wineserver CPU: twenty-four percent, down to five.",
+          "from": 2520,
+          "to": 2618
+        }
+      ]
+    },
+    {
+      "id": "polish",
+      "chapter": "DEC 9 // POLISH",
+      "from": 2637,
+      "to": 2788,
+      "lines": [
+        {
+          "text": "Then, polish: submenus that stay open, clipped tooltips, and clean shutdowns.",
+          "from": 2637,
+          "to": 2769
+        }
+      ]
+    },
+    {
+      "id": "stack",
+      "chapter": "v0.1.14 // ARCHITECTURE",
+      "from": 2788,
+      "to": 3116,
+      "lines": [
+        {
+          "text": "Today's stack: Apple Silicon.",
+          "from": 2788,
+          "to": 2842
+        },
+        {
+          "text": "Wine, native on ARM64.",
+          "from": 2847,
+          "to": 2902
+        },
+        {
+          "text": "FEX, translating the unmodified editor.",
+          "from": 2908,
+          "to": 2986
+        },
+        {
+          "text": "Mullion, turning DirectX into Metal.",
+          "from": 2991,
+          "to": 3051
+        },
+        {
+          "text": "And a launcher that tunes it all.",
+          "from": 3056,
+          "to": 3097
+        }
+      ]
+    },
+    {
+      "id": "outro",
+      "chapter": "NOW // GAME ON",
+      "from": 3116,
+      "to": 3460,
+      "lines": [
+        {
+          "text": "One notarized app. Auto-updates. Your own Epic account. On a sixteen-gigabyte MacBook Air.",
+          "from": 3116,
+          "to": 3285
+        },
+        {
+          "text": "From eleven minutes, to under one.",
+          "from": 3290,
+          "to": 3341
+        },
+        {
+          "text": "Game on.",
+          "from": 3346,
+          "to": 3363
+        }
+      ]
+    }
+  ],
+  "durationInFrames": 3460
+}
