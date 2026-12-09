@@ -37,6 +37,25 @@ DEFAULT_RENDERER = 'd3d12'
 DEFAULT_DIRECTORY_POLL_MS = 500
 DEFAULT_PERF_PROFILE = 'fast'
 PERF_PROFILES = ('legacy', 'fast', 'aggressive')
+DEFAULT_POWER_MODE = 'auto'
+POWER_MODES = ('auto', 'performance', 'battery')
+BATTERY_SAVER_MAX_FPS = 30
+BATTERY_SAVER_EXEC_CMDS = (
+    f't.MaxFPS {BATTERY_SAVER_MAX_FPS}',
+    't.IdleWhenNotForeground 1',
+    'sg.ViewDistanceQuality 1',
+    'sg.ShadowQuality 1',
+    'sg.GlobalIlluminationQuality 1',
+    'sg.ReflectionQuality 1',
+    'sg.AntiAliasingQuality 1',
+    'sg.TextureQuality 2',
+    'sg.EffectsQuality 1',
+    'sg.PostProcessQuality 1',
+    'sg.ShadingQuality 1',
+    'r.ScreenPercentage 75',
+    'r.Shadow.Virtual.Enable 0',
+    'r.Lumen.DiffuseIndirect.Allow 0',
+)
 RENDERER_FLAGS = {'d3d12': ('-d3d12',), 'd3d11': ('-dx11', '-sm5')}
 EDITOR_FLAGS = (
     '-r.RayTracing=0',
@@ -151,12 +170,34 @@ class EditorShutdownMonitor:
         self.poll_once()
 
 
-def apply_perf_profile(env, state, renderer, macos, profile):
+def on_battery_power():
+    """Return True when macOS reports the Mac is currently running on battery power."""
+    try:
+        proc = subprocess.Popen(
+            ['/usr/bin/pmset', '-g', 'batt'],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+        )
+        output, _ = proc.communicate(timeout=2)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return proc.returncode == 0 and 'Battery Power' in (output or '')
+
+
+def resolve_battery_saver(power_mode):
+    if power_mode == 'battery':
+        return True
+    if power_mode == 'performance':
+        return False
+    return on_battery_power()
+
+
+def apply_perf_profile(env, state, renderer, macos, profile, battery_saver=False):
     if profile == 'legacy':
         return None
     env.update(
         WINE_4K_PAGES='0',
-        WINE_THREAD_QOS='2',
         FEX_VECTORTSOENABLED='0',
         FEX_MEMCPYSETTSOENABLED='0',
         FEX_HALFBARRIERTSOENABLED='1',
@@ -165,6 +206,8 @@ def apply_perf_profile(env, state, renderer, macos, profile):
         FEX_DYNAMICL1CACHE='1',
         MULLION_LOG_LEVEL='none',
     )
+    if not battery_saver:
+        env['WINE_THREAD_QOS'] = '2'
     if profile == 'aggressive':
         if renderer == 'd3d12' and macos >= METAL_4_MACOS:
             env.update(
@@ -313,12 +356,27 @@ def ensure_editor_runtime_defaults(config):
         (
             ('r.CEFGPUAcceleration', '0'),
             ('HomeScreen.EnableHomeScreen', '0'),
+            ('t.IdleWhenNotForeground', '1'),
         ),
     )
+    for ini_name in ('Engine.ini', 'Game.ini'):
+        ensure_ini_defaults(
+            config / ini_name,
+            '/Script/PixelStreaming2Settings.PixelStreaming2PluginSettings',
+            (('Codec', 'VP8'),),
+        )
     ensure_ini_defaults(
         config / 'EditorPerProjectUserSettings.ini',
         '/Script/ValkyrieEditor.ValkyrieEditorConfig',
         (('bOnlyShowUnseenNewsOnStartup', 'True'),),
+    )
+
+
+def ensure_unreal_engine_defaults(config):
+    ensure_ini_defaults(
+        config / 'EditorSettings.ini',
+        '/Script/UnrealEd.EditorPerformanceSettings',
+        (('bThrottleCPUWhenNotForeground', 'True'),),
     )
 
 
@@ -333,6 +391,8 @@ def install_editor_defaults(prefix, local_app_data, game):
         if config.is_dir():
             if profile == 'UnrealEditorFortnite':
                 ensure_editor_runtime_defaults(config)
+            elif profile == 'UnrealEngine':
+                ensure_unreal_engine_defaults(config)
             continue
         config.parent.mkdir(parents=True, exist_ok=True)
         # Publish the whole directory at once so a failed copy can be retried.
@@ -342,6 +402,8 @@ def install_editor_defaults(prefix, local_app_data, game):
             staged.rename(config)
         if profile == 'UnrealEditorFortnite':
             ensure_editor_runtime_defaults(config)
+        elif profile == 'UnrealEngine':
+            ensure_unreal_engine_defaults(config)
         print(f'Installed bundled {profile} settings.', flush=True)
 
 
@@ -367,6 +429,8 @@ def main():
                         help='Directory polling in ms (default %(default)s). Use 50 for faster detection or 60000 for minimal CPU.')
     parser.add_argument('--perf-profile', choices=PERF_PROFILES, default=DEFAULT_PERF_PROFILE,
                         help='Performance tuning profile for Apple Silicon (legacy, fast, aggressive; default %(default)s).')
+    parser.add_argument('--power-mode', choices=POWER_MODES, default=DEFAULT_POWER_MODE,
+                        help='Power mode (auto enables 30 FPS + Medium viewport battery saver on battery; performance keeps 60 FPS; battery forces battery saver).')
     parser.add_argument('--env', action='append', default=[], metavar='KEY=VALUE',
                         help='Extra environment override passed to Wine/FEX/Mullion (repeatable).')
     parser.add_argument('--extra-arg', action='append', default=[], metavar='ARG',
@@ -482,11 +546,13 @@ def main():
         wine_home.mkdir(parents=True, exist_ok=True)
         renderer = args.renderer.upper()
         renderer_flags = RENDERER_FLAGS[args.renderer]
+        battery_saver = resolve_battery_saver(args.power_mode)
         arguments = (*renderer_flags, *EDITOR_FLAGS, *args.extra_arg)
+        exec_cmds = []
         env = {'PATH': '/usr/bin:/bin:/usr/sbin:/sbin', 'HOME': str(wine_home), 'TMPDIR': '/private/tmp',
                'WINEPREFIX': str(prefix), 'WINESERVER': server, 'WINEDEBUG': '-all'}
         if args.rosetta:
-            arguments += ('-ExecCmds=Valkyrie.SyncModule.EnableURCScratchTransport 1',)
+            exec_cmds.append('Valkyrie.SyncModule.EnableURCScratchTransport 1')
             env.update(GRAPHICS_BACKEND='d3dmetal')
             graphics = f'{renderer}/D3DMetal via Rosetta 2'
         else:
@@ -498,9 +564,18 @@ def main():
             cache.mkdir(parents=True, exist_ok=True)
             env.update(GRAPHICS_BACKEND='dxmt', DXMT_RUNTIME_DIR=str(app / 'lib/mullion'),
                        MULLION_SHADER_CACHE='1', MULLION_SHADER_CACHE_PATH=str(cache))
-            apply_perf_profile(env, state, args.renderer, macos, args.perf_profile)
+            apply_perf_profile(env, state, args.renderer, macos, args.perf_profile, battery_saver=battery_saver)
             metal = 'Metal 3.2' if metal_32 else 'automatic Metal version'
             graphics = f'{renderer}/Mullion ({metal})'
+        if battery_saver:
+            exec_cmds.extend(BATTERY_SAVER_EXEC_CMDS)
+            print(
+                f'Battery saver active: {BATTERY_SAVER_MAX_FPS} FPS cap, Medium viewport scalability '
+                '(Lumen/VSM off, 75% resolution), automatic CPU QoS.',
+                flush=True,
+            )
+        if exec_cmds:
+            arguments += (f'-ExecCmds={", ".join(exec_cmds)}',)
         for item in args.env:
             require('=' in item, f'Expected KEY=VALUE for --env: {item}')
             key, value = item.split('=', 1)
@@ -585,6 +660,9 @@ def main():
                                        '500 ms is the default and can miss short-lived files.', 'performance')
                 decisions.decision('Performance profile', args.perf_profile, list(PERF_PROFILES),
                                    f'Applied from --perf-profile {args.perf_profile}.', 'performance')
+            decisions.decision('Power mode', 'battery-saver' if battery_saver else 'performance',
+                               ['performance', 'battery-saver'],
+                               f'Resolved from --power-mode {args.power_mode}.', 'performance')
             decisions.emit('milestone', 'Editor process starting')
             print(f'Launching UEFN with {graphics}. Log: {log}', flush=True)
             monitor = EditorShutdownMonitor(

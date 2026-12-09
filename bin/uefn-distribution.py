@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 import run_mullion_uefn as launcher
 from scripts.runtime.common import UPDATE_PENDING, digest, exclusive_operation, require
@@ -206,6 +207,7 @@ def install(game, repair=False, manifests=None):
         for app, old_build in previous.items():
             manifest_files(manifest_path(app, old_build), game)
 
+    print('Preparing download manifests…', flush=True)
     # Epic can publish different release numbers for the two Windows titles.
     # Check that their selected files can share a folder before changing the installation.
     expected_by_app = {}
@@ -236,12 +238,16 @@ def install(game, repair=False, manifests=None):
         READY.unlink(missing_ok=True)
 
     register_builds(game, previous)
+    download_steps = [app for app, _ in TITLES if repair or previous.get(app) != builds[app]]
+    step_index = 0
     for app, title in TITLES:
         build = builds[app]
         old_build = previous.get(app)
         arguments = download_args(game, app, updating=old_build is not None)
         if repair or old_build != build:
-            print(f'{title}: {build}', flush=True)
+            step_index += 1
+            step_note = f' ({step_index}/{len(download_steps)})' if len(download_steps) > 1 else ''
+            print(f'{title}: {build}{step_note}', flush=True)
             options = ['--force'] if repair else []
             legendary(*arguments, *options, stdin=subprocess.DEVNULL)
         manifest = manifest_path(app, build)
@@ -253,8 +259,22 @@ def install(game, repair=False, manifests=None):
     # Verify after both downloads in case one update removed a file the other still needs.
     for app, title in TITLES:
         files = expected_by_app[app]
+        total = len(files)
         print(f'Verifying {title} files…', flush=True)
-        invalid = [name for name, identity in files.items() if not matches_file(game / name, identity)]
+        invalid = []
+        last_reported = -1
+        last_report_time = time.monotonic()
+        for index, (name, identity) in enumerate(files.items(), 1):
+            if not matches_file(game / name, identity):
+                invalid.append(name)
+            percent = (index * 100) // total if total else 100
+            now = time.monotonic()
+            if (index == total
+                    or (percent >= last_reported + 5 and now - last_report_time >= 0.5)
+                    or (now - last_report_time >= 1.5 and percent != last_reported)):
+                print(f'Verifying {title} files: {percent}% ({index}/{total})', flush=True)
+                last_reported = percent
+                last_report_time = now
         if invalid:
             # Re-fetch files whose on-disk chunks could not be reused, such as locally modified DLLs.
             require(owned_builds() == builds, 'Epic published another build during the update. Click Update again.')
@@ -272,6 +292,46 @@ def install(game, repair=False, manifests=None):
     print('Fortnite and UEFN are ready.', flush=True)
 
 
+def installed_builds(game):
+    managed = game is None
+    game = (GAME if managed else game).resolve()
+    receipt = game / BUILD_RECEIPT
+    if receipt.is_file():
+        try:
+            data = json.loads(receipt.read_text())
+            if isinstance(data, dict) and data:
+                return {app: str(data[app]) for app, _ in TITLES if app in data}
+        except (OSError, ValueError, TypeError):
+            pass
+    if managed and READY.is_file():
+        version = READY.read_text().strip()
+        if version:
+            return {app: version for app, _ in TITLES}
+    version_file = game / 'Engine/Build/Build.version'
+    if version_file.is_file():
+        try:
+            info = json.loads(version_file.read_text(encoding='utf-8-sig'))
+            branch = info.get('BranchName')
+            changelist = info.get('Changelist')
+            if branch and changelist:
+                version = f'{branch}-CL-{changelist}-Windows'
+                return {app: version for app, _ in TITLES}
+        except (OSError, ValueError, TypeError):
+            pass
+    return {}
+
+
+def check_update(game):
+    installed = installed_builds(game)
+    latest = owned_builds()
+    update_available = bool(installed) and installed != latest
+    return {
+        'update_available': update_available,
+        'installed': installed,
+        'latest': latest,
+    }
+
+
 def main():
     os.umask(0o077)
     STATE.mkdir(parents=True, exist_ok=True)
@@ -280,13 +340,20 @@ def main():
         parser = argparse.ArgumentParser()
         parser.add_argument('game', type=Path, nargs='?')
         parser.add_argument('--renderer', choices=launcher.RENDERER_FLAGS, default=launcher.DEFAULT_RENDERER)
+        parser.add_argument('--power-mode', choices=launcher.POWER_MODES, default=launcher.DEFAULT_POWER_MODE)
         options = parser.parse_args(arguments)
         game = options.game or GAME
         require(options.game is not None or READY.is_file(),
                 'Click Install Fortnite + UEFN first, or choose existing files.')
         sys.argv = [sys.argv[0], '--state-dir', str(STATE), '--game', str(game),
-                    '--renderer', options.renderer]
+                    '--renderer', options.renderer, '--power-mode', options.power_mode]
         return launcher.main()
+    if action == 'check-update':
+        parser = argparse.ArgumentParser()
+        parser.add_argument('game', type=Path, nargs='?')
+        options = parser.parse_args(arguments)
+        print(json.dumps(check_update(options.game)), flush=True)
+        return 0
     with exclusive_operation(STATE):
         if action == 'sign-in':
             sign_in()

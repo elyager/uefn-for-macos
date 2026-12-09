@@ -50,12 +50,13 @@ PYINSTALLER_CONFIG_DIR="$STAGING/cache" "$PYTHON" -m PyInstaller \
   ${PYINSTALLER_SIGNING[@]+"${PYINSTALLER_SIGNING[@]}"} "$ROOT/bin/uefn-distribution.py"
 mv "$STAGING/dist/uefn-tool" "$APP/Contents/Resources/Tool"
 cp "$ROOT/app/MetalSharp.icns" "$APP/Contents/Resources/MetalSharp.icns"
+cp "$ROOT/app/character.png" "$APP/Contents/Resources/character.png"
 "$PYTHON" -c 'import pathlib, shutil, sys, sysconfig
 shutil.copyfile(pathlib.Path(sysconfig.get_path("stdlib")) / "LICENSE.txt", sys.argv[1])' \
   "$APP/Contents/Resources/Python License.txt"
 
 /usr/bin/xcrun swiftc -target arm64-apple-macos15.0 -swift-version 5 -O \
-  -framework AppKit -module-cache-path "$STAGING/module-cache" \
+  -framework AppKit -framework AVFoundation -module-cache-path "$STAGING/module-cache" \
   ${SWIFT_SPARKLE[@]+"${SWIFT_SPARKLE[@]}"} \
   "$ROOT/app/distribution.swift" -o "$APP/Contents/MacOS/UEFNMetalSharp"
 

@@ -649,11 +649,21 @@ def parse_metalperftrace(path):
     fps_samples = []
     gpu_ms_samples = []
     cpu_ms_samples = []
+    glass_ms_samples = []
     cb_per_s_samples = []
     metal_alloc_mib = None
     pcore_user_s = None
-    max_frames = 0
+    total_frames = 0
+    skipped_frames = 0
     layer_dims = None
+
+    def _layer_stats(layer):
+        perf = layer.get('Performance Stats')
+        if isinstance(perf, dict) and perf.get('Presented Frame Stats'):
+            return perf, perf.get('Presented Frame Stats') or {}, True
+        sess = layer.get('Total Session Stats') or {}
+        return sess, sess.get('Presented Frame Stats') or {}, False
+
     for snap in data:
         ru = snap.get('Resource Usage') or {}
         if 'Metal Device Allocated Size (MiB)' in ru:
@@ -663,18 +673,21 @@ def parse_metalperftrace(path):
         layers = snap.get('Layers') or []
         if not layers:
             continue
-        # Select primary layer by largest pixel area or frame count
+        # Select primary layer by active presented frame count first, then largest pixel area
         best = max(layers, key=lambda l: (
+            _layer_stats(l)[1].get('Frame Count', 0),
             (l.get('Configuration', {}).get('Width (pixels)', 0) * l.get('Configuration', {}).get('Height (pixels)', 0)),
-            l.get('Total Session Stats', {}).get('Presented Frame Stats', {}).get('Frame Count', 0),
         ))
         cfg = best.get('Configuration') or {}
         if cfg.get('Width (pixels)'):
             layer_dims = [cfg.get('Width (pixels)'), cfg.get('Height (pixels)')]
-        pfs = (best.get('Total Session Stats') or {}).get('Presented Frame Stats') or {}
+        stats_block, pfs, is_interval = _layer_stats(best)
         fc = pfs.get('Frame Count', 0)
         if fc:
-            max_frames = max(max_frames, fc)
+            total_frames = (total_frames + fc) if is_interval else max(total_frames, fc)
+        sk = (stats_block.get('Skipped Frame Stats') or {}).get('Frame Count', 0)
+        if sk:
+            skipped_frames = (skipped_frames + sk) if is_interval else max(skipped_frames, sk)
         if pfs.get('FPS', 0) > 0:
             fps_samples.append(pfs['FPS'])
         gpu_avg = (pfs.get('On-GPU Walltime Stats') or {}).get('Average (ms)')
@@ -683,17 +696,22 @@ def parse_metalperftrace(path):
         cpu_avg = (pfs.get('End-to-end Walltime Stats (CPU)') or {}).get('Average (ms)')
         if cpu_avg is not None and fc > 0:
             cpu_ms_samples.append(cpu_avg)
+        glass_avg = (stats_block.get('Frame-On-Glass Interval Stats') or {}).get('Average (ms)')
+        if glass_avg is not None and fc > 0:
+            glass_ms_samples.append(glass_avg)
         cbps = pfs.get('Command Buffers Per Second')
         if cbps is not None and fc > 0:
             cb_per_s_samples.append(cbps)
     return {
         'snapshots': len(data),
         'layer_size': layer_dims,
-        'presented_frames': max_frames,
+        'presented_frames': total_frames,
+        'skipped_frames': skipped_frames,
         'fps_mean': round(statistics.mean(fps_samples), 2) if fps_samples else None,
         'fps_median': round(statistics.median(fps_samples), 2) if fps_samples else None,
         'avg_gpu_ms': round(statistics.mean(gpu_ms_samples), 3) if gpu_ms_samples else None,
         'avg_cpu_frame_ms': round(statistics.mean(cpu_ms_samples), 3) if cpu_ms_samples else None,
+        'avg_glass_interval_ms': round(statistics.mean(glass_ms_samples), 3) if glass_ms_samples else None,
         'cmd_buffers_per_s': round(statistics.mean(cb_per_s_samples), 2) if cb_per_s_samples else None,
         'metal_alloc_mib': round(metal_alloc_mib, 2) if metal_alloc_mib is not None else None,
         'pcore_user_s': round(pcore_user_s, 3) if pcore_user_s is not None else None,

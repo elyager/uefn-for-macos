@@ -38,9 +38,10 @@ class DistributionWatcherTests(unittest.TestCase):
 
     def test_launch_options_and_existing_folder_reach_launcher(self):
         with tempfile.TemporaryDirectory() as work:
-            for arguments, renderer in (
-                ([], 'd3d12'),
-                (['--renderer', 'd3d11'], 'd3d11'),
+            for arguments, renderer, power_mode in (
+                ([], 'd3d12', 'auto'),
+                (['--renderer', 'd3d11'], 'd3d11', 'auto'),
+                (['--renderer', 'd3d11', '--power-mode', 'battery'], 'd3d11', 'battery'),
             ):
                 with self.subTest(arguments=arguments), \
                         patch.object(distribution, 'STATE', Path(work)), \
@@ -49,6 +50,7 @@ class DistributionWatcherTests(unittest.TestCase):
                     received = distribution.main()
                     self.assertNotIn('--directory-poll-ms', received)
                     self.assertEqual(received[received.index('--renderer') + 1], renderer)
+                    self.assertEqual(received[received.index('--power-mode') + 1], power_mode)
                     self.assertEqual(received[received.index('--game') + 1], '/game files')
 
     def test_managed_content_still_requires_completed_install(self):
@@ -80,6 +82,7 @@ class LauncherRendererTests(unittest.TestCase):
             ):
                 with self.subTest(options=options), \
                         patch.object(sys, 'argv', ['launcher', '--state-dir', work, '--game', str(game), *options]), \
+                        patch.object(launcher, 'on_battery_power', return_value=False), \
                         patch.object(launcher.platform, 'system', return_value='Darwin'), \
                         patch.object(launcher.platform, 'machine', return_value='arm64'), \
                         patch.object(launcher.platform, 'mac_ver', return_value=('27.2.1', (), '')), \
@@ -154,6 +157,67 @@ class LauncherRendererTests(unittest.TestCase):
         self.assertEqual(aggressive_env.get('MULLION_D3D12_PARALLEL_COMMANDS'), '1')
         self.assertEqual(aggressive_env.get('MULLION_D3D12_DEFER_PIPELINES'), '1')
         self.assertEqual(aggressive_env.get('MULLION_D3D12_ICB_DEVICE_POOL'), '1')
+        self.assertEqual(aggressive_env.get('WINE_THREAD_QOS'), '2')
+
+        battery_env = {}
+        launcher.apply_perf_profile(battery_env, Path('/tmp'), 'd3d11', 27, 'fast', battery_saver=True)
+        self.assertNotIn('WINE_THREAD_QOS', battery_env)
+        self.assertEqual(battery_env.get('WINE_4K_PAGES'), '0')
+
+    def test_power_mode_applies_30fps_and_relaxes_qos_when_battery_saver_active(self):
+        with tempfile.TemporaryDirectory() as work:
+            state = Path(work).resolve()
+            game = state / 'Fortnite'
+            editor = game / launcher.EDITOR
+            editor.parent.mkdir(parents=True)
+            editor.touch()
+            prefix = state / 'prefix'
+            local_app_data = prefix / 'drive_c/users/tester/AppData/Local'
+            local_app_data.mkdir(parents=True)
+            (prefix / 'system.reg').touch()
+            custom_app = state / 'CustomWine.app'
+            for name in ('wine', 'wineserver'):
+                binary = custom_app / 'Contents/MacOS' / name
+                binary.parent.mkdir(parents=True, exist_ok=True)
+                binary.touch()
+            (state / 'launcher.json').write_text(json.dumps({
+                'game': str(game),
+                'runtime_app': str(custom_app),
+                'local_app_data': str(local_app_data),
+            }))
+
+            cases = (
+                ('auto', False, False),
+                ('auto', True, True),
+                ('performance', True, False),
+                ('battery', False, True),
+            )
+            for mode, is_on_battery, expect_saver in cases:
+                with self.subTest(mode=mode, is_on_battery=is_on_battery), \
+                        patch.object(sys, 'argv', ['launcher', '--state-dir', work, '--power-mode', mode]), \
+                        patch.object(launcher, 'on_battery_power', return_value=is_on_battery), \
+                        patch.object(launcher.platform, 'system', return_value='Darwin'), \
+                        patch.object(launcher.platform, 'machine', return_value='arm64'), \
+                        patch.object(launcher.platform, 'mac_ver', return_value=('27.2.1', (), '')), \
+                        patch.object(launcher, 'exclusive_operation', return_value=nullcontext()), \
+                        patch.object(launcher, 'install_editor_defaults'), \
+                        patch.object(launcher.subprocess, 'run', return_value=CompletedProcess([], 0)) as run:
+                    self.assertEqual(launcher.main(), 0)
+                    launched = run.call_args_list[0]
+                    cmd = launched.args[0]
+                    env = launched.kwargs['env']
+                    expected_exec = f'-ExecCmds={", ".join(launcher.BATTERY_SAVER_EXEC_CMDS)}'
+                    if expect_saver:
+                        self.assertIn(expected_exec, cmd)
+                        self.assertIn('t.MaxFPS 30', expected_exec)
+                        self.assertIn('sg.ShadowQuality 1', expected_exec)
+                        self.assertIn('r.ScreenPercentage 75', expected_exec)
+                        self.assertIn('r.Lumen.DiffuseIndirect.Allow 0', expected_exec)
+                        self.assertIn('r.Shadow.Virtual.Enable 0', expected_exec)
+                        self.assertNotIn('WINE_THREAD_QOS', env)
+                    else:
+                        self.assertNotIn(expected_exec, cmd)
+                        self.assertEqual(env.get('WINE_THREAD_QOS'), '2')
 
     def test_cached_local_app_data_and_runtime_fingerprint_skip_redundant_checks(self):
         with tempfile.TemporaryDirectory() as work:
@@ -274,6 +338,30 @@ class DistributionUpdateTests(unittest.TestCase):
         with patch.object(distribution, 'epic_json', side_effect=info):
             self.assertEqual(distribution.owned_builds(), self.builds)
 
+    def test_check_update_reports_outdated_and_current_builds(self):
+        with tempfile.TemporaryDirectory() as work:
+            game = Path(work).resolve() / 'Fortnite'
+            game.mkdir()
+            installed = {'Fortnite': self.old_build, 'Fortnite_Studio': self.old_build}
+            (game / distribution.BUILD_RECEIPT).write_text(json.dumps(installed))
+
+            with patch.object(distribution, 'owned_builds', return_value=self.builds):
+                result = distribution.check_update(game)
+            self.assertTrue(result['update_available'])
+            self.assertEqual(result['installed'], installed)
+            self.assertEqual(result['latest'], self.builds)
+
+            (game / distribution.BUILD_RECEIPT).write_text(json.dumps(self.builds))
+            stdout = io.StringIO()
+            with redirect_stdout(stdout), \
+                    patch.object(distribution, 'STATE', Path(work)), \
+                    patch.object(distribution, 'owned_builds', return_value=self.builds), \
+                    patch.object(sys, 'argv', ['uefn-tool', 'check-update', str(game)]):
+                self.assertEqual(distribution.main(), 0)
+            payload = json.loads(stdout.getvalue())
+            self.assertFalse(payload['update_available'])
+            self.assertEqual(payload['installed'], self.builds)
+
     def test_incompatible_manifests_leave_existing_install_ready(self):
         with tempfile.TemporaryDirectory() as work:
             game = Path(work).resolve() / 'Fortnite'
@@ -378,6 +466,61 @@ class DistributionUpdateTests(unittest.TestCase):
             self.assertEqual(json.loads((game / distribution.BUILD_RECEIPT).read_text()), builds)
             self.assertEqual(editor.read_bytes(), b'new editor')
 
+    def test_install_emits_step_and_verification_progress(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work).resolve()
+            game = root / 'Fortnite'
+            editor = game / launcher.EDITOR
+            fortnite = game / 'FortniteGame/Binaries/Win64/FortniteBootstrapper.exe'
+
+            def make_entry(path, data):
+                return {'filename': path.relative_to(game).as_posix(), 'install_tags': [],
+                        'file_size': len(data), 'sha_hash': hashlib.sha1(data).hexdigest()}
+
+            files_by_app = {
+                'Fortnite': [make_entry(fortnite, b'fn-data')],
+                'Fortnite_Studio': [make_entry(editor, b'uefn-data')],
+            }
+
+            def metadata(command, *args):
+                if command == 'list-files' and args[0] == '--manifest':
+                    manifest = Path(args[1]).name
+                    app = 'Fortnite_Studio' if manifest.startswith('Fortnite_Studio_') else 'Fortnite'
+                    return files_by_app[app]
+                app = args[0]
+                if command == 'info':
+                    version = self.builds[app]
+                    return {'game': {'version': version}, 'manifest': {'build_version': version}}
+                if command == 'list-files':
+                    return files_by_app[app]
+                self.fail(f'Unexpected metadata call: {command} {args}')
+
+            def download(*args, **_options):
+                app = args[2]
+                target = fortnite if app == 'Fortnite' else editor
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(b'fn-data' if app == 'Fortnite' else b'uefn-data')
+                manifest = distribution.manifest_path(app, self.builds[app])
+                manifest.parent.mkdir(parents=True, exist_ok=True)
+                manifest.touch()
+
+            stdout = io.StringIO()
+            with redirect_stdout(stdout), \
+                    patch.object(distribution, 'CONFIG', root / 'Epic'), \
+                    patch.object(distribution, 'GAME', game), \
+                    patch.object(distribution, 'READY', root / 'build.txt'), \
+                    patch.object(distribution, 'epic_json', side_effect=metadata), \
+                    patch.object(distribution, 'legendary', side_effect=download):
+                distribution.install(None)
+
+            output = stdout.getvalue()
+            self.assertIn('Preparing download manifests…', output)
+            self.assertIn(f'Fortnite: {self.builds["Fortnite"]} (1/2)', output)
+            self.assertIn(f'UEFN: {self.builds["Fortnite_Studio"]} (2/2)', output)
+            self.assertIn('Verifying Fortnite files: 100% (1/1)', output)
+            self.assertIn('Verifying UEFN files: 100% (1/1)', output)
+            self.assertIn('Fortnite and UEFN are ready.', output)
+
 
 class EditorDefaultsTests(unittest.TestCase):
     def test_fresh_profile_installs_editor_settings_for_the_game_engine_version(self):
@@ -395,9 +538,14 @@ class EditorDefaultsTests(unittest.TestCase):
             editor = (config / 'Editor.ini').read_text()
             self.assertIn('r.CEFGPUAcceleration=0\n', editor)
             self.assertIn('HomeScreen.EnableHomeScreen=0\n', editor)
+            self.assertIn('t.IdleWhenNotForeground=1\n', editor)
             engine = (config / 'Engine.ini').read_text()
             self.assertIn('r.CEFGPUAcceleration=0\n', engine)
             self.assertIn('HomeScreen.EnableHomeScreen=0\n', engine)
+            self.assertIn('t.IdleWhenNotForeground=1\n', engine)
+            self.assertIn('[/Script/PixelStreaming2Settings.PixelStreaming2PluginSettings]\nCodec=VP8\n', engine)
+            game_ini = (config / 'Game.ini').read_text()
+            self.assertIn('[/Script/PixelStreaming2Settings.PixelStreaming2PluginSettings]\nCodec=VP8\n', game_ini)
             self.assertIn('t.MaxFPS=60\n', editor)
             self.assertIn('r.Editor.Viewport.ScreenPercentage=40\n', editor)
             self.assertIn('r.ScreenPercentage=40\n', editor)
@@ -411,6 +559,7 @@ class EditorDefaultsTests(unittest.TestCase):
             self.assertEqual(viewports.count('bIsRealtime=False'), 9)
             shared = local / 'UnrealEngine/6.1/Saved/Config/WindowsEditor'
             settings = (shared / 'EditorSettings.ini').read_text()
+            self.assertIn('bThrottleCPUWhenNotForeground=True\n', settings)
             self.assertIn('ManualScreenPercentage=40.000000\n', settings)
             self.assertIn('sg.ResolutionQuality=40\n', settings)
             self.assertIn('~Quote~SaveAsset~Quote~', (shared / 'EditorKeyBindings.ini').read_text())
@@ -443,15 +592,26 @@ class EditorDefaultsTests(unittest.TestCase):
 
             launcher.install_editor_defaults(prefix, local, None)
             engine_ini = config / 'Engine.ini'
+            game_ini = config / 'Game.ini'
             user_ini = config / 'EditorPerProjectUserSettings.ini'
             self.assertIn('r.CEFGPUAcceleration=0\n', engine_ini.read_text())
             self.assertIn('HomeScreen.EnableHomeScreen=0\n', engine_ini.read_text())
+            self.assertIn('t.IdleWhenNotForeground=1\n', engine_ini.read_text())
+            self.assertIn('[/Script/PixelStreaming2Settings.PixelStreaming2PluginSettings]\nCodec=VP8\n', engine_ini.read_text())
+            self.assertIn('[/Script/PixelStreaming2Settings.PixelStreaming2PluginSettings]\nCodec=VP8\n', game_ini.read_text())
             self.assertIn('bOnlyShowUnseenNewsOnStartup=True\n', user_ini.read_text())
 
-            engine_ini.write_text('[ConsoleVariables]\nr.CEFGPUAcceleration=1\nHomeScreen.EnableHomeScreen=1\n')
+            explicit_engine = (
+                '[ConsoleVariables]\nr.CEFGPUAcceleration=1\nHomeScreen.EnableHomeScreen=1\nt.IdleWhenNotForeground=0\n'
+                '[/Script/PixelStreaming2Settings.PixelStreaming2PluginSettings]\nCodec=H264\n'
+            )
+            explicit_game = '[/Script/PixelStreaming2Settings.PixelStreaming2PluginSettings]\nCodec=H264\n'
+            engine_ini.write_text(explicit_engine)
+            game_ini.write_text(explicit_game)
             user_ini.write_text('[/Script/ValkyrieEditor.ValkyrieEditorConfig]\nbOnlyShowUnseenNewsOnStartup=False\n')
             launcher.install_editor_defaults(prefix, local, None)
-            self.assertEqual(engine_ini.read_text(), '[ConsoleVariables]\nr.CEFGPUAcceleration=1\nHomeScreen.EnableHomeScreen=1\n')
+            self.assertEqual(engine_ini.read_text(), explicit_engine)
+            self.assertEqual(game_ini.read_text(), explicit_game)
             self.assertEqual(user_ini.read_text(), '[/Script/ValkyrieEditor.ValkyrieEditorConfig]\nbOnlyShowUnseenNewsOnStartup=False\n')
 
 
