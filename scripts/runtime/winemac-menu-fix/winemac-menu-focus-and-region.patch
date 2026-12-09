@@ -1,0 +1,126 @@
+diff --git a/dlls/winemac.drv/cocoa_app.h b/dlls/winemac.drv/cocoa_app.h
+index cf75125..fc76005 100644
+--- a/dlls/winemac.drv/cocoa_app.h
++++ b/dlls/winemac.drv/cocoa_app.h
+@@ -116,6 +116,7 @@ - (void) computeEventTimeAdjustmentFromTicks:(unsigned long long)tickcount uptim
+     - (double) ticksForEventTime:(NSTimeInterval)eventTime;
+ 
+     - (void) windowGotFocus:(WineWindow*)window;
++    - (WineWindow*) previousFocusableKeyWindowExcluding:(WineWindow*)excluded;
+ 
+     - (BOOL) waitUntilQueryDone:(bool*)done timeout:(NSDate*)timeout processEvents:(BOOL)processEvents;
+ 
+diff --git a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
+index 67851ad..03ae021 100644
+--- a/dlls/winemac.drv/cocoa_app.m
++++ b/dlls/winemac.drv/cocoa_app.m
+@@ -617,6 +617,19 @@ - (void) invalidateGotFocusEvents
+         [eventQueuesLock unlock];
+     }
+ 
++    - (WineWindow*) previousFocusableKeyWindowExcluding:(WineWindow*)excluded
++    {
++        for (NSWindow* w in keyWindows)
++        {
++            WineWindow* win = (WineWindow*)w;
++            if (win != excluded && [win isKindOfClass:[WineWindow class]] &&
++                [win isVisible] && ![win isMiniaturized] &&
++                !win.disabled && !win.noForeground && !win.preventsAppActivation)
++                return win;
++        }
++        return nil;
++    }
++
+     - (void) windowGotFocus:(WineWindow*)window
+     {
+         macdrv_event* event;
+diff --git a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
+index 36df257..f00bacf 100644
+--- a/dlls/winemac.drv/cocoa_window.m
++++ b/dlls/winemac.drv/cocoa_window.m
+@@ -1846,7 +1846,18 @@ - (void) doOrderOut
+         if ([parent isKindOfClass:[WineWindow class]])
+             [parent grabDockIconSnapshotFromWindow:self force:NO];
+ 
++        BOOL wasKey = [self isKeyWindow];
+         [self becameIneligibleParentOrChild];
++        if (wasKey && [NSApp isActive])
++        {
++            WineWindow* nextKey = [controller previousFocusableKeyWindowExcluding:self];
++            if (!nextKey && [parent isKindOfClass:[WineWindow class]] &&
++                [parent isVisible] && ![parent isMiniaturized] &&
++                !parent.disabled && !parent.noForeground && !parent.preventsAppActivation)
++                nextKey = parent;
++            if (nextKey)
++                [nextKey makeFocused:NO];
++        }
+         if ([self isMiniaturized] || [self styleMask] & NSWindowStyleMaskFullScreen)
+         {
+             fakingClose = TRUE;
+diff --git a/dlls/winemac.drv/window.c b/dlls/winemac.drv/window.c
+index fa6cc88..d2c877b 100644
+--- a/dlls/winemac.drv/window.c
++++ b/dlls/winemac.drv/window.c
+@@ -297,6 +297,8 @@ static void set_cocoa_window_properties(struct macdrv_win_data *data)
+  */
+ static void sync_window_region(struct macdrv_win_data *data, HRGN win_region)
+ {
++    HRGN hrgn = 0;
++
+     if (!data->cocoa_window) return;
+ 
+     if (IsRectEmpty(&data->rects.window))  /* set an empty shape */
+@@ -307,8 +309,51 @@ static void sync_window_region(struct macdrv_win_data *data, HRGN win_region)
+         return;
+     }
+ 
+-    /* use surface shape instead */
+-    macdrv_set_window_shape(data->cocoa_window, NULL, 0);
++    if (win_region == (HRGN)1)
++    {
++        if (!(hrgn = NtGdiCreateRectRgn(0, 0, 0, 0))) return;
++        if (NtUserGetWindowRgnEx(data->hwnd, hrgn, 0) == ERROR)
++        {
++            NtGdiDeleteObjectApp(hrgn);
++            hrgn = 0;
++        }
++        win_region = hrgn;
++    }
++
++    if (!win_region)
++    {
++        data->shaped = FALSE;
++        macdrv_set_window_shape(data->cocoa_window, NULL, 0);
++    }
++    else
++    {
++        RGNDATA *rgn_data = get_region_data(win_region, 0);
++        data->shaped = TRUE;
++        if (rgn_data)
++        {
++            CGRect *rects = (CGRect *)rgn_data->Buffer;
++            int dx = data->rects.window.left - data->rects.visible.left;
++            int dy = data->rects.window.top - data->rects.visible.top;
++            DWORD i;
++
++            if (dx || dy)
++            {
++                for (i = 0; i < rgn_data->rdh.nCount; i++)
++                {
++                    rects[i].origin.x += dx;
++                    rects[i].origin.y += dy;
++                }
++            }
++
++            if (rgn_data->rdh.nCount)
++                macdrv_set_window_shape(data->cocoa_window, rects, rgn_data->rdh.nCount);
++            else
++                macdrv_set_window_shape(data->cocoa_window, &CGRectZero, 1);
++            free(rgn_data);
++        }
++    }
++
++    if (hrgn) NtGdiDeleteObjectApp(hrgn);
+ }
+ 
+ 
