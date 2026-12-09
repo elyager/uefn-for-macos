@@ -37,7 +37,13 @@ DEFAULT_DIRECTORY_POLL_MS = 500
 DEFAULT_PERF_PROFILE = 'fast'
 PERF_PROFILES = ('legacy', 'fast', 'aggressive')
 RENDERER_FLAGS = {'d3d12': ('-d3d12',), 'd3d11': ('-dx11', '-sm5')}
-EDITOR_FLAGS = ('-r.RayTracing=0', '-nohighdpi', '-nocefaccelpaint', '--disable-stack-profiler')
+EDITOR_FLAGS = (
+    '-r.RayTracing=0',
+    '-nohighdpi',
+    '-nocefaccelpaint',
+    '--disable-stack-profiler',
+    '-PixelStreamingEncoderCodec=VP8',
+)
 EDITOR_DEFAULTS = ROOT / 'config/uefn-editor-defaults'
 
 

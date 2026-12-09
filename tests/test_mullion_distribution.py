@@ -91,6 +91,7 @@ class LauncherRendererTests(unittest.TestCase):
                     self.assertEqual(launcher.main(), 0)
                     prepare.assert_called_once_with(state, None, False, polling)
                     launched = run.call_args_list[0]
+                    self.assertIn('-PixelStreamingEncoderCodec=VP8', launcher.EDITOR_FLAGS)
                     self.assertEqual(launched.args[0][2:], [*flags, *launcher.EDITOR_FLAGS])
                     self.assertEqual(launched.kwargs['env']['MULLION_SHADER_CACHE_PATH'], str(state / 'cache' / cache))
 
