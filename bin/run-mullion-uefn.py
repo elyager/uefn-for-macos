@@ -61,14 +61,14 @@ def apply_perf_profile(env, state, renderer, macos, profile):
         FEX_DYNAMICL1CACHE='1',
         MULLION_LOG_LEVEL='none',
     )
-    if renderer == 'd3d12' and macos >= METAL_4_MACOS:
-        env.update(
-            MULLION_D3D12_PARALLEL_COMMANDS='1',
-            MULLION_D3D12_ENCODE_THREADS='4',
-            MULLION_D3D12_DEFER_PIPELINES='1',
-            MULLION_D3D12_ICB_DEVICE_POOL='1',
-        )
     if profile == 'aggressive':
+        if renderer == 'd3d12' and macos >= METAL_4_MACOS:
+            env.update(
+                MULLION_D3D12_PARALLEL_COMMANDS='1',
+                MULLION_D3D12_ENCODE_THREADS='4',
+                MULLION_D3D12_DEFER_PIPELINES='1',
+                MULLION_D3D12_ICB_DEVICE_POOL='1',
+            )
         env.update(
             FEX_TSOENABLED='0',
             FEX_SMCCHECKS='mtrack',
@@ -183,6 +183,22 @@ def engine_settings_version(game):
     return '6.0'  # UEFN 43.00, also used when preparing without a game folder.
 
 
+def ensure_cef_gpu_disabled(config):
+    engine_ini = config / 'Engine.ini'
+    if engine_ini.is_file():
+        text = engine_ini.read_text(encoding='utf-8', errors='replace')
+        if 'r.CEFGPUAcceleration=' in text:
+            return
+        if '[ConsoleVariables]' in text:
+            text = text.replace('[ConsoleVariables]', '[ConsoleVariables]\nr.CEFGPUAcceleration=0', 1)
+        else:
+            sep = '' if (not text or text.endswith('\n')) else '\n'
+            text = f'{text}{sep}\n[ConsoleVariables]\nr.CEFGPUAcceleration=0\n'
+        engine_ini.write_text(text, encoding='utf-8')
+    else:
+        engine_ini.write_text('[ConsoleVariables]\nr.CEFGPUAcceleration=0\n', encoding='utf-8')
+
+
 def install_editor_defaults(prefix, local_app_data, game):
     locations = (
         ('UnrealEditorFortnite', local_app_data / 'UnrealEditorFortnite'),
@@ -192,6 +208,8 @@ def install_editor_defaults(prefix, local_app_data, game):
         config = (location / 'Saved/Config/WindowsEditor').resolve()
         require(config.is_relative_to(prefix), 'Editor settings point outside the Wine prefix')
         if config.is_dir():
+            if profile == 'UnrealEditorFortnite':
+                ensure_cef_gpu_disabled(config)
             continue
         config.parent.mkdir(parents=True, exist_ok=True)
         # Publish the whole directory at once so a failed copy can be retried.
@@ -199,6 +217,8 @@ def install_editor_defaults(prefix, local_app_data, game):
             staged = Path(work) / config.name
             shutil.copytree(EDITOR_DEFAULTS / profile, staged)
             staged.rename(config)
+        if profile == 'UnrealEditorFortnite':
+            ensure_cef_gpu_disabled(config)
         print(f'Installed bundled {profile} settings.', flush=True)
 
 

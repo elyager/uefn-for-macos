@@ -142,8 +142,17 @@ class LauncherRendererTests(unittest.TestCase):
     def test_default_perf_profile_keeps_tso_enabled(self):
         self.assertEqual(launcher.DEFAULT_PERF_PROFILE, 'fast')
         env = {}
-        launcher.apply_perf_profile(env, Path('/tmp'), 'd3d11', 27, launcher.DEFAULT_PERF_PROFILE)
+        launcher.apply_perf_profile(env, Path('/tmp'), 'd3d12', 27, launcher.DEFAULT_PERF_PROFILE)
         self.assertNotEqual(env.get('FEX_TSOENABLED'), '0')
+        self.assertNotIn('MULLION_D3D12_PARALLEL_COMMANDS', env)
+        self.assertNotIn('MULLION_D3D12_DEFER_PIPELINES', env)
+        self.assertNotIn('MULLION_D3D12_ICB_DEVICE_POOL', env)
+
+        aggressive_env = {}
+        launcher.apply_perf_profile(aggressive_env, Path('/tmp'), 'd3d12', 27, 'aggressive')
+        self.assertEqual(aggressive_env.get('MULLION_D3D12_PARALLEL_COMMANDS'), '1')
+        self.assertEqual(aggressive_env.get('MULLION_D3D12_DEFER_PIPELINES'), '1')
+        self.assertEqual(aggressive_env.get('MULLION_D3D12_ICB_DEVICE_POOL'), '1')
 
     def test_cached_local_app_data_and_runtime_fingerprint_skip_redundant_checks(self):
         with tempfile.TemporaryDirectory() as work:
@@ -384,6 +393,7 @@ class EditorDefaultsTests(unittest.TestCase):
             config = local / 'UnrealEditorFortnite/Saved/Config/WindowsEditor'
             editor = (config / 'Editor.ini').read_text()
             self.assertIn('r.CEFGPUAcceleration=0\n', editor)
+            self.assertIn('r.CEFGPUAcceleration=0\n', (config / 'Engine.ini').read_text())
             self.assertIn('t.MaxFPS=60\n', editor)
             self.assertIn('r.Editor.Viewport.ScreenPercentage=40\n', editor)
             self.assertIn('r.ScreenPercentage=40\n', editor)
@@ -416,6 +426,23 @@ class EditorDefaultsTests(unittest.TestCase):
 
             self.assertEqual(game_settings.read_bytes(), changed)
             self.assertFalse(shortcuts.exists())
+            self.assertIn('r.CEFGPUAcceleration=0\n', (config / 'Engine.ini').read_text())
+
+    def test_existing_profile_migrates_cef_gpu_off_without_overriding_explicit_value(self):
+        with tempfile.TemporaryDirectory() as work:
+            prefix = Path(work).resolve()
+            local = prefix / 'drive_c/users/Test/AppData/Local'
+            config = local / 'UnrealEditorFortnite/Saved/Config/WindowsEditor'
+            config.mkdir(parents=True)
+            (config / 'Editor.ini').write_text('[/Script/UnrealEd.UnrealEdOptions]\nUsingXGE=False\n')
+
+            launcher.install_editor_defaults(prefix, local, None)
+            engine_ini = config / 'Engine.ini'
+            self.assertIn('r.CEFGPUAcceleration=0\n', engine_ini.read_text())
+
+            engine_ini.write_text('[ConsoleVariables]\nr.CEFGPUAcceleration=1\n')
+            launcher.install_editor_defaults(prefix, local, None)
+            self.assertEqual(engine_ini.read_text(), '[ConsoleVariables]\nr.CEFGPUAcceleration=1\n')
 
 
 if __name__ == '__main__':
