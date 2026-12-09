@@ -201,6 +201,49 @@ class LauncherRendererTests(unittest.TestCase):
                 self.assertEqual(launcher.main(), 0)
                 check_output.assert_not_called()
 
+    def test_persisted_runtime_app_reuses_bundle_and_syncs_winsock(self):
+        with tempfile.TemporaryDirectory() as work:
+            state = Path(work).resolve()
+            game = state / 'Fortnite'
+            editor = game / launcher.EDITOR
+            editor.parent.mkdir(parents=True)
+            editor.touch()
+            prefix = state / 'prefix'
+            sys32 = prefix / 'drive_c/windows/system32'
+            sys32.mkdir(parents=True)
+            (sys32 / 'ws2_32.dll').write_bytes(b'old-v6-ws2')
+            local_app_data = prefix / 'drive_c/users/tester/AppData/Local'
+            local_app_data.mkdir(parents=True)
+            (prefix / 'system.reg').touch()
+
+            v14_app = state / 'MetalSharp-Wine-14.0-fsevents.app'
+            for name in ('wine', 'wineserver'):
+                binary = v14_app / 'Contents/MacOS' / name
+                binary.parent.mkdir(parents=True, exist_ok=True)
+                binary.touch()
+            stock_ws2 = v14_app / 'Contents/lib/wine/aarch64-windows/ws2_32.dll'
+            stock_ws2.parent.mkdir(parents=True, exist_ok=True)
+            stock_ws2.write_bytes(b'new-v14-ws2')
+
+            (state / 'launcher.json').write_text(json.dumps({
+                'game': str(game),
+                'runtime_app': str(v14_app),
+                'local_app_data': str(local_app_data),
+            }))
+
+            with patch.object(sys, 'argv', ['launcher', '--state-dir', work]), \
+                    patch.object(launcher.platform, 'system', return_value='Darwin'), \
+                    patch.object(launcher.platform, 'machine', return_value='arm64'), \
+                    patch.object(launcher.platform, 'mac_ver', return_value=('27.2.1', (), '')), \
+                    patch.object(launcher, 'exclusive_operation', return_value=nullcontext()), \
+                    patch.object(launcher, 'prepare_runtime') as prepare, \
+                    patch.object(launcher, 'install_editor_defaults'), \
+                    patch.object(launcher.subprocess, 'run', return_value=CompletedProcess([], 0)) as run:
+                self.assertEqual(launcher.main(), 0)
+                prepare.assert_not_called()
+                self.assertEqual(run.call_args_list[0].args[0][0], str(v14_app / 'Contents/MacOS/wine'))
+                self.assertEqual((sys32 / 'ws2_32.dll').read_bytes(), b'new-v14-ws2')
+
 
 class DistributionUpdateTests(unittest.TestCase):
     old_build = '++Fortnite+Release-43.00-CL-59596594-Windows'

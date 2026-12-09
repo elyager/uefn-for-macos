@@ -283,9 +283,14 @@ def main():
     if args.rosetta:
         result = subprocess.run(['/usr/bin/arch', '-x86_64', '/usr/bin/true'], capture_output=True)
         require(result.returncode == 0, 'Rosetta 2 must be installed to use MetalSharp x86_64 Wine')
+    selected_runtime_app = args.runtime_app
+    if selected_runtime_app is None and not args.rosetta and stored_prefs.get('runtime_app'):
+        candidate = Path(stored_prefs['runtime_app']).expanduser()
+        if (candidate / 'Contents/MacOS/wine').is_file() and (candidate / 'Contents/MacOS/wineserver').is_file():
+            selected_runtime_app = candidate
     if args.check:
-        if args.runtime_app:
-            runtime = args.runtime_app.expanduser().resolve()
+        if selected_runtime_app:
+            runtime = selected_runtime_app.expanduser().resolve()
             require((runtime / 'Contents/MacOS/wine').is_file()
                     and (runtime / 'Contents/MacOS/wineserver').is_file(),
                     f'Expected Wine binaries under {runtime}')
@@ -301,8 +306,8 @@ def main():
     with exclusive_operation(lock_root), tempfile.TemporaryFile() as setup_log:
         if game is not None:
             require(not (game / UPDATE_PENDING).exists(), 'Finish the Fortnite and UEFN update before launching.')
-        if args.runtime_app:
-            runtime = args.runtime_app.expanduser().resolve()
+        if selected_runtime_app:
+            runtime = selected_runtime_app.expanduser().resolve()
             require((runtime / 'Contents/MacOS/wine').is_file()
                     and (runtime / 'Contents/MacOS/wineserver').is_file(),
                     f'Expected Wine binaries under {runtime}')
@@ -360,10 +365,17 @@ def main():
             if fresh_prefix:
                 subprocess.run([wine, 'wineboot', '-i'], env=env, cwd=state,
                                stdout=setup_log, stderr=subprocess.STDOUT, check=True, timeout=180)
-            if not args.rosetta and not args.runtime_app:
+            if not args.rosetta and not selected_runtime_app:
                 ws2 = prefix / 'drive_c/windows/system32/ws2_32.dll'
                 if fresh_prefix or not ws2.exists() or stored_prefs.get('winsock_mtime_ns') != ws2.stat().st_mtime_ns:
                     install_lore_winsock(ws2)
+            elif not args.rosetta and selected_runtime_app:
+                # Keep a custom runtime's own ws2_32.dll synced (e.g. Wine 12-rc1 vs Wine 11.20).
+                stock_ws2 = app / 'lib/wine/aarch64-windows/ws2_32.dll'
+                sys_ws2 = prefix / 'drive_c/windows/system32/ws2_32.dll'
+                if stock_ws2.is_file() and sys_ws2.parent.is_dir():
+                    if not sys_ws2.is_file() or digest(sys_ws2) != digest(stock_ws2):
+                        shutil.copy2(stock_ws2, sys_ws2)
             cached_local = None if (fresh_prefix or args.prepare_only) else stored_prefs.get('local_app_data')
             local_app_data = Path(cached_local) if cached_local else None
             if (local_app_data is None or not local_app_data.is_dir()
@@ -384,9 +396,11 @@ def main():
                         settings.pop('bottle', None)
                 if verified_fp is not None:
                     settings['runtime_verification'] = verified_fp
+                if args.runtime_app is not None:
+                    settings['runtime_app'] = str(selected_runtime_app.expanduser().resolve())
                 if local_app_data.is_dir():
                     settings['local_app_data'] = str(local_app_data)
-                if not args.rosetta and not args.runtime_app:
+                if not args.rosetta and not selected_runtime_app:
                     ws2 = prefix / 'drive_c/windows/system32/ws2_32.dll'
                     if ws2.is_file():
                         settings['winsock_mtime_ns'] = ws2.stat().st_mtime_ns
