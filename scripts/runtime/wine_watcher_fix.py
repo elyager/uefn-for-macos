@@ -17,6 +17,7 @@ BASELINE_SHA256 = 'a6cba2892f66711145ceeb856e52c01097d5610724aa530e8274ec79818b1
 CONTENT_SHA256 = {
     50: 'e023f8cfd9da6ff2debc3e731e02c1679c641b2894cd477f78273377fca5c2ad',
     500: '5f30c154cd88f9994deade949820131d71f27782bbf657099c5f335118582330',
+    60000: 'cce1ffeea5b0dcff45d5bba2d40cb249545254894dbac1953bce9ef1f8812776',
 }
 SIGNATURE_OFFSET = 695504
 INSTRUCTION_OFFSETS = (0x3994, 0x465c)
@@ -44,7 +45,7 @@ def poll_interval(path):
 
 def build(source, output, interval_ms):
     if interval_ms not in CONTENT_SHA256:
-        raise ValueError('Directory polling must be 50 or 500 ms')
+        raise ValueError('Directory polling must be 50, 500, or 60000 ms')
     if poll_interval(source) is None:
         raise ValueError(f'Unexpected MetalSharp Wine 6.0 ARM64 server: {source}')
     data = bytearray(source.read_bytes())
@@ -72,7 +73,7 @@ def build(source, output, interval_ms):
 
 def install(runtime, interval_ms):
     if interval_ms not in CONTENT_SHA256:
-        raise ValueError('Directory polling must be 50 or 500 ms')
+        raise ValueError('Directory polling must be 50, 500, or 60000 ms')
     targets = [runtime / relative for relative in SERVER_PATHS]
     intervals = [poll_interval(target) for target in targets]
     if None in intervals:

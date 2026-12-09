@@ -6,6 +6,7 @@ import os
 from pathlib import Path, PureWindowsPath
 import platform
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -33,9 +34,41 @@ EDITOR = Path('FortniteGame/Binaries/Win64') / EDITOR_NAME
 GAME_LINK = Path('drive_c/Program Files/Epic Games/Fortnite')
 DEFAULT_RENDERER = 'd3d12'
 DEFAULT_DIRECTORY_POLL_MS = 500
+DEFAULT_PERF_PROFILE = 'aggressive'
+PERF_PROFILES = ('legacy', 'fast', 'aggressive')
 RENDERER_FLAGS = {'d3d12': ('-d3d12',), 'd3d11': ('-dx11', '-sm5')}
 EDITOR_FLAGS = ('-r.RayTracing=0', '-nohighdpi', '-nocefaccelpaint', '--disable-stack-profiler')
 EDITOR_DEFAULTS = ROOT / 'config/uefn-editor-defaults'
+
+
+def apply_perf_profile(env, state, renderer, macos, profile):
+    if profile == 'legacy':
+        return None
+    env.update(
+        WINE_4K_PAGES='0',
+        WINE_THREAD_QOS='2',
+        FEX_VECTORTSOENABLED='0',
+        FEX_MEMCPYSETTSOENABLED='0',
+        FEX_HALFBARRIERTSOENABLED='1',
+        FEX_X87REDUCEDPRECISION='1',
+        FEX_MULTIBLOCK='1',
+        FEX_DYNAMICL1CACHE='1',
+        MULLION_LOG_LEVEL='none',
+    )
+    if renderer == 'd3d12' and macos >= METAL_4_MACOS:
+        env.update(
+            MULLION_D3D12_PARALLEL_COMMANDS='1',
+            MULLION_D3D12_ENCODE_THREADS='4',
+            MULLION_D3D12_DEFER_PIPELINES='1',
+            MULLION_D3D12_ICB_DEVICE_POOL='1',
+        )
+    if profile == 'aggressive':
+        env.update(
+            FEX_TSOENABLED='0',
+            FEX_SMCCHECKS='mtrack',
+            FEX_DISABLEL2CACHE='1',
+        )
+    return None
 
 
 def runtime_path(state, rosetta):
@@ -75,7 +108,20 @@ def verify_runtime(runtime, rosetta, directory_poll_ms=DEFAULT_DIRECTORY_POLL_MS
             subprocess.run(['/usr/bin/codesign', '--verify', '--strict', str(server)], check=True)
 
 
-def prepare_runtime(state, archive, rosetta, directory_poll_ms=DEFAULT_DIRECTORY_POLL_MS):
+def runtime_fingerprint(runtime, rosetta, directory_poll_ms):
+    targets = ([runtime / 'Contents/MacOS/wine', runtime / 'Contents/MacOS/wineserver']
+               if rosetta else [runtime / ARM64_NTDLL, runtime / ARM64_WINSOCK, *(runtime / p for p in SERVER_PATHS)])
+    entries = {}
+    for target in targets:
+        if not target.is_file():
+            return None
+        stat = target.stat()
+        entries[str(target.relative_to(runtime))] = [stat.st_mtime_ns, stat.st_size]
+    return {'rosetta': bool(rosetta), 'directory_poll_ms': int(directory_poll_ms), 'files': entries}
+
+
+def prepare_runtime(state, archive, rosetta, directory_poll_ms=DEFAULT_DIRECTORY_POLL_MS,
+                    cached_verification=None, force_verify=False):
     runtime = runtime_path(state, rosetta)
     archive_name = ROSETTA_ARCHIVE_NAME if rosetta else ARCHIVE_NAME
     checksum = ROSETTA_ARCHIVE_SHA256 if rosetta else ARCHIVE_SHA256
@@ -112,10 +158,12 @@ def prepare_runtime(state, archive, rosetta, directory_poll_ms=DEFAULT_DIRECTORY
             if cached_archive is not None:
                 cached_archive.unlink()
     else:
-        if not rosetta:
-            install_lore_winsock(runtime / ARM64_WINSOCK)
-            install_watchers(runtime, directory_poll_ms)
-        verify_runtime(runtime, rosetta, directory_poll_ms)
+        fp = runtime_fingerprint(runtime, rosetta, directory_poll_ms)
+        if force_verify or fp is None or fp != cached_verification:
+            if not rosetta:
+                install_lore_winsock(runtime / ARM64_WINSOCK)
+                install_watchers(runtime, directory_poll_ms)
+            verify_runtime(runtime, rosetta, directory_poll_ms)
     return runtime / 'Contents'
 
 
@@ -163,9 +211,17 @@ def main():
                         help='Select DX12 / SM6 (default) or DX11 / SM5')
     parser.add_argument('--project', type=Path, help='Optional existing .uefnproject file')
     parser.add_argument('--runtime-archive', type=Path, help='Use an already downloaded official Wine ZIP')
+    parser.add_argument('--runtime-app', type=Path,
+                        help='Use an explicit MetalSharp-Wine.app bundle (skips pinned v6.0 binary patching)')
     parser.add_argument('--state-dir', type=Path, help='Parent directory for the launcher profile')
-    parser.add_argument('--directory-poll-ms', type=int, choices=(50, 500), default=DEFAULT_DIRECTORY_POLL_MS,
-                        help='Directory polling in ms (default %(default)s). Use 50 for faster file detection.')
+    parser.add_argument('--directory-poll-ms', type=int, choices=(50, 500, 60000), default=DEFAULT_DIRECTORY_POLL_MS,
+                        help='Directory polling in ms (default %(default)s). Use 50 for faster detection or 60000 for minimal CPU.')
+    parser.add_argument('--perf-profile', choices=PERF_PROFILES, default=DEFAULT_PERF_PROFILE,
+                        help='Performance tuning profile for Apple Silicon (legacy, fast, aggressive; default %(default)s).')
+    parser.add_argument('--env', action='append', default=[], metavar='KEY=VALUE',
+                        help='Extra environment override passed to Wine/FEX/Mullion (repeatable).')
+    parser.add_argument('--extra-arg', action='append', default=[], metavar='ARG',
+                        help='Extra argument appended to the UEFN editor command line (repeatable).')
     args = parser.parse_args()
     if args.game and (args.list_installs or args.open_updater):
         parser.error('--list-installs and --open-updater use bottles, not --game')
@@ -185,11 +241,12 @@ def main():
     require(macos >= MINIMUM_MACOS, f'MetalSharp Wine 6.0 requires macOS {MINIMUM_MACOS} or later')
     os.umask(0o077)
     state = (args.state_dir or Path.home() / 'Library/Application Support/UEFN Apple Silicon').expanduser().resolve()
-    lock_root = ROOT if (ROOT / 'bin/run-native-uefn.sh').exists() else state
+    lock_root = ROOT if (ROOT / 'bin/build-metalsharp-dmg.sh').exists() else state
     if args.rosetta:
         state = state / 'rosetta'
     prefs = state / 'launcher.json'
-    saved = json.loads(prefs.read_text()) if prefs.exists() and not args.game and not args.bottle else {}
+    stored_prefs = json.loads(prefs.read_text()) if prefs.exists() else {}
+    saved = stored_prefs if not args.game and not args.bottle else {}
     if args.open_updater:
         if not selected_bottle and saved.get('bottle'):
             selected_bottle = bottle_path(saved['bottle'])
@@ -227,9 +284,15 @@ def main():
         result = subprocess.run(['/usr/bin/arch', '-x86_64', '/usr/bin/true'], capture_output=True)
         require(result.returncode == 0, 'Rosetta 2 must be installed to use MetalSharp x86_64 Wine')
     if args.check:
-        runtime = runtime_path(state, args.rosetta)
-        require(runtime.is_dir(), f'Runtime missing at {runtime}. Run with --prepare-only first.')
-        verify_runtime(runtime, args.rosetta, args.directory_poll_ms)
+        if args.runtime_app:
+            runtime = args.runtime_app.expanduser().resolve()
+            require((runtime / 'Contents/MacOS/wine').is_file()
+                    and (runtime / 'Contents/MacOS/wineserver').is_file(),
+                    f'Expected Wine binaries under {runtime}')
+        else:
+            runtime = runtime_path(state, args.rosetta)
+            require(runtime.is_dir(), f'Runtime missing at {runtime}. Run with --prepare-only first.')
+            verify_runtime(runtime, args.rosetta, args.directory_poll_ms)
         print(f'Runtime and UEFN executable checks passed. Game: {game}')
         return 0
 
@@ -238,17 +301,34 @@ def main():
     with exclusive_operation(lock_root), tempfile.TemporaryFile() as setup_log:
         if game is not None:
             require(not (game / UPDATE_PENDING).exists(), 'Finish the Fortnite and UEFN update before launching.')
-        app = prepare_runtime(state, args.runtime_archive, args.rosetta, args.directory_poll_ms)
-        if not args.rosetta:
-            polling_description = ('lower CPU, short-lived files may be missed' if args.directory_poll_ms == 500
-                                   else 'faster file detection')
-            print(f'Directory polling: {args.directory_poll_ms} ms ({polling_description})', flush=True)
+        if args.runtime_app:
+            runtime = args.runtime_app.expanduser().resolve()
+            require((runtime / 'Contents/MacOS/wine').is_file()
+                    and (runtime / 'Contents/MacOS/wineserver').is_file(),
+                    f'Expected Wine binaries under {runtime}')
+            app = runtime / 'Contents'
+            verified_fp = None
+        else:
+            cached_fp = stored_prefs.get('runtime_verification')
+            prepare_kwargs = {}
+            if cached_fp is not None or args.prepare_only:
+                prepare_kwargs = {'cached_verification': cached_fp, 'force_verify': args.prepare_only}
+            app = prepare_runtime(state, args.runtime_archive, args.rosetta, args.directory_poll_ms, **prepare_kwargs)
+            verified_fp = runtime_fingerprint(runtime_path(state, args.rosetta), args.rosetta, args.directory_poll_ms)
+            if not args.rosetta:
+                polling_descriptions = {
+                    50: 'faster file detection',
+                    500: 'lower CPU, short-lived files may be missed',
+                    60000: 'minimal CPU, directory polling effectively disabled',
+                }
+                polling_description = polling_descriptions.get(args.directory_poll_ms, 'custom interval')
+                print(f'Directory polling: {args.directory_poll_ms} ms ({polling_description})', flush=True)
         wine, server = (str(app / 'MacOS' / name) for name in ('wine', 'wineserver'))
         prefix, wine_home = state / 'prefix', state / 'home'
         wine_home.mkdir(parents=True, exist_ok=True)
         renderer = args.renderer.upper()
         renderer_flags = RENDERER_FLAGS[args.renderer]
-        arguments = (*renderer_flags, *EDITOR_FLAGS)
+        arguments = (*renderer_flags, *EDITOR_FLAGS, *args.extra_arg)
         env = {'PATH': '/usr/bin:/bin:/usr/sbin:/sbin', 'HOME': str(wine_home), 'TMPDIR': '/private/tmp',
                'WINEPREFIX': str(prefix), 'WINESERVER': server, 'WINEDEBUG': '-all'}
         if args.rosetta:
@@ -264,24 +344,52 @@ def main():
             cache.mkdir(parents=True, exist_ok=True)
             env.update(GRAPHICS_BACKEND='dxmt', DXMT_RUNTIME_DIR=str(app / 'lib/mullion'),
                        MULLION_SHADER_CACHE='1', MULLION_SHADER_CACHE_PATH=str(cache))
+            apply_perf_profile(env, state, args.renderer, macos, args.perf_profile)
             metal = 'Metal 3.2' if metal_32 else 'automatic Metal version'
             graphics = f'{renderer}/Mullion ({metal})'
+        for item in args.env:
+            require('=' in item, f'Expected KEY=VALUE for --env: {item}')
+            key, value = item.split('=', 1)
+            env[key] = value
+        prev_sigterm = signal.getsignal(signal.SIGTERM)
+        def _handle_sigterm(_signum, _frame):
+            raise SystemExit(143)
+        signal.signal(signal.SIGTERM, _handle_sigterm)
         try:
-            if not (prefix / 'system.reg').exists():
+            fresh_prefix = not (prefix / 'system.reg').exists()
+            if fresh_prefix:
                 subprocess.run([wine, 'wineboot', '-i'], env=env, cwd=state,
                                stdout=setup_log, stderr=subprocess.STDOUT, check=True, timeout=180)
-            if not args.rosetta:
-                install_lore_winsock(prefix / 'drive_c/windows/system32/ws2_32.dll')
-            local = subprocess.check_output([wine, 'cmd', '/d', '/c', 'echo', '%LOCALAPPDATA%'],
-                                            env=env, cwd=state, text=True, timeout=30).strip()
-            windows = PureWindowsPath(local)
-            require(windows.drive.lower() == 'c:' and len(windows.parts) > 1, 'Wine did not resolve LocalAppData')
-            local_app_data = prefix / 'drive_c' / Path(*windows.parts[1:])
+            if not args.rosetta and not args.runtime_app:
+                ws2 = prefix / 'drive_c/windows/system32/ws2_32.dll'
+                if fresh_prefix or not ws2.exists() or stored_prefs.get('winsock_mtime_ns') != ws2.stat().st_mtime_ns:
+                    install_lore_winsock(ws2)
+            cached_local = None if (fresh_prefix or args.prepare_only) else stored_prefs.get('local_app_data')
+            local_app_data = Path(cached_local) if cached_local else None
+            if (local_app_data is None or not local_app_data.is_dir()
+                    or not local_app_data.resolve().is_relative_to(prefix.resolve())):
+                local = subprocess.check_output([wine, 'cmd', '/d', '/c', 'echo', '%LOCALAPPDATA%'],
+                                                env=env, cwd=state, text=True, timeout=30).strip()
+                windows = PureWindowsPath(local)
+                require(windows.drive.lower() == 'c:' and len(windows.parts) > 1, 'Wine did not resolve LocalAppData')
+                local_app_data = prefix / 'drive_c' / Path(*windows.parts[1:])
             install_editor_defaults(prefix, local_app_data, game)
-            if game is not None:
-                settings = {'game': str(game)}
-                if selected_bottle:
-                    settings['bottle'] = str(selected_bottle.resolve())
+            if game is not None or verified_fp is not None:
+                settings = dict(stored_prefs)
+                if game is not None:
+                    settings['game'] = str(game)
+                    if selected_bottle:
+                        settings['bottle'] = str(selected_bottle.resolve())
+                    else:
+                        settings.pop('bottle', None)
+                if verified_fp is not None:
+                    settings['runtime_verification'] = verified_fp
+                if local_app_data.is_dir():
+                    settings['local_app_data'] = str(local_app_data)
+                if not args.rosetta and not args.runtime_app:
+                    ws2 = prefix / 'drive_c/windows/system32/ws2_32.dll'
+                    if ws2.is_file():
+                        settings['winsock_mtime_ns'] = ws2.stat().st_mtime_ns
                 prefs.write_text(json.dumps(settings, indent=2) + '\n')
             if args.prepare_only:
                 print(f'Profile ready: {state}')
@@ -307,8 +415,10 @@ def main():
                 decisions.decision('Metal shader target', 'Metal 3.2' if metal_32 else 'automatic',
                                    ['Metal 3.2', 'automatic'],
                                    f'macOS {macos}: Metal 3.2 below macOS {METAL_4_MACOS}; automatic otherwise.', 'graphics')
-                decisions.decision('Directory polling', str(args.directory_poll_ms) + ' ms', ['50 ms', '500 ms'],
+                decisions.decision('Directory polling', str(args.directory_poll_ms) + ' ms', ['50 ms', '500 ms', '60000 ms'],
                                    '500 ms is the default and can miss short-lived files.', 'performance')
+                decisions.decision('Performance profile', args.perf_profile, list(PERF_PROFILES),
+                                   f'Applied from --perf-profile {args.perf_profile}.', 'performance')
             decisions.emit('milestone', 'Editor process starting')
             print(f'Launching UEFN with {graphics}. Log: {log}', flush=True)
             with log.open('xb') as output:
@@ -317,9 +427,18 @@ def main():
             decisions.finish(code)
             return code
         finally:
+            signal.signal(signal.SIGTERM, prev_sigterm)
             for flag in ('-k', '-w'):
-                subprocess.run([server, flag], env=env, cwd=state,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
+                try:
+                    subprocess.run([server, flag], env=env, cwd=state,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15)
+                except (OSError, subprocess.TimeoutExpired):
+                    if flag == '-k':
+                        try:
+                            subprocess.run([server, '-k9'], env=env, cwd=state,
+                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+                        except (OSError, subprocess.TimeoutExpired):
+                            pass
 
 
 if __name__ == '__main__':

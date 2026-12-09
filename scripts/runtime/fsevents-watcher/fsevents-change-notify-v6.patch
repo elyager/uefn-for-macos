@@ -1,0 +1,1124 @@
+diff --git a/server/Makefile.in b/server/Makefile.in
+index ba05306..2281cac 100644
+--- a/server/Makefile.in
++++ b/server/Makefile.in
+@@ -16,6 +16,7 @@ SOURCES = \
+ 	event.c \
+ 	fd.c \
+ 	file.c \
++	fsevents_macos.c \
+ 	handle.c \
+ 	hook.c \
+ 	inproc_sync.c \
+@@ -53,6 +54,6 @@ SOURCES = \
+ 	winstation.c
+ 
+ UNIX_CFLAGS = $(INOTIFY_CFLAGS)
+-UNIX_LIBS   = $(LDEXECFLAGS) $(RT_LIBS) $(INOTIFY_LIBS) $(PROCSTAT_LIBS)
++UNIX_LIBS   = $(LDEXECFLAGS) $(RT_LIBS) $(INOTIFY_LIBS) $(PROCSTAT_LIBS) -framework CoreServices
+ 
+ unicode_EXTRADEFS = -DBINDIR="\"${bindir}\"" -DDATADIR="\"${datadir}\""
+diff --git a/server/change.c b/server/change.c
+index c0cbbf6..edfa63e 100644
+--- a/server/change.c
++++ b/server/change.c
+@@ -36,6 +36,10 @@
+ #ifdef HAVE_SYS_INOTIFY_H
+ #include <sys/inotify.h>
+ #endif
++#if defined(__APPLE__) && !defined(HAVE_SYS_INOTIFY_H)
++#include <stdint.h>
++#include "fsevents_macos.h"
++#endif
+ 
+ #include "ntstatus.h"
+ #include "windef.h"
+@@ -77,15 +81,6 @@ struct change_record {
+     struct filesystem_event event;
+ };
+ 
+-#if defined(__APPLE__) && !defined(HAVE_SYS_INOTIFY_H)
+-struct change_poll_entry {
+-    struct list entry;
+-    char *name;
+-    struct stat st;
+-    int seen;
+-};
+-#endif
+-
+ struct dir
+ {
+     struct object  obj;      /* object header */
+@@ -104,7 +99,10 @@ struct dir
+     int             client_entry;    /* entry in client process cache */
+     struct list    kernel_object;    /* list of kernel object pointers */
+ #if defined(__APPLE__) && !defined(HAVE_SYS_INOTIFY_H)
+-    struct list    poll_entries;     /* polling fallback snapshot */
++    char          *fsevents_path;    /* canonical unix path watched via FSEvents */
++    size_t         fsevents_path_len;
++    uint64_t       fsevents_min_id;  /* ignore FSEvents older than watch setup */
++    int            fsevents_watched;
+ #endif
+ };
+ 
+@@ -317,60 +315,36 @@ void sigio_callback(void)
+ #if defined(__APPLE__) && !defined(HAVE_SYS_INOTIFY_H)
+ 
+ /*
+- * WineForge launcher-compat: macOS directory-change polling fallback.
+- * WineForge-Internal: launcher-compat/epic-launcher-v1.
+- * WineForge-Feature: launcher-compat/epic-install-dir-change-poll-v1.
++ * Native macOS FSEvents backend for ReadDirectoryChangesW / directory change
++ * notifications. Runs event-driven via CoreServices FSEventStream + self-pipe
++ * in wineserver's kqueue loop with O(1) path dispatch (no periodic polling).
+  */
+-#define CHANGE_POLL_INTERVAL (-500000)  /* 50 ms */
++#define FSEVENTS_REBUILD_DEBOUNCE (-250000)  /* 25 ms coalescing window */
+ 
+-static struct timeout_user *change_poll_timer;
++static struct fd *fsevents_fd;
++static unsigned int fsevents_rename_cookie;
++static struct timeout_user *fsevents_rebuild_timer;
++static uint64_t fsevents_pending_since_id;
++static int fsevents_stream_active;
+ 
+ static char *change_poll_get_path( struct dir *dir )
+ {
+     char *ret = malloc( PATH_MAX );
++    size_t len;
+ 
+     if (!ret) return NULL;
+-    if (!fcntl( get_unix_fd( dir->fd ), F_GETPATH, ret )) return ret;
++    if (!fcntl( get_unix_fd( dir->fd ), F_GETPATH, ret ))
++    {
++        len = strlen( ret );
++        while (len > 1 && ret[len - 1] == '/') ret[--len] = '\0';
++        return ret;
++    }
+     free( ret );
+     return NULL;
+ }
+ 
+-static struct change_poll_entry *change_poll_find_entry( struct dir *dir, const char *name )
+-{
+-    struct change_poll_entry *entry;
+-
+-    LIST_FOR_EACH_ENTRY( entry, &dir->poll_entries, struct change_poll_entry, entry )
+-        if (!strcmp( entry->name, name ))
+-            return entry;
+-    return NULL;
+-}
+-
+-static unsigned int change_poll_name_filter( const struct stat *st )
+-{
+-    return S_ISDIR( st->st_mode ) ? FILE_NOTIFY_CHANGE_DIR_NAME : FILE_NOTIFY_CHANGE_FILE_NAME;
+-}
+-
+-static unsigned int change_poll_modified_filter( const struct stat *old_st, const struct stat *new_st )
+-{
+-    unsigned int filter = 0;
+-
+-    if (old_st->st_mode != new_st->st_mode) filter |= FILE_NOTIFY_CHANGE_ATTRIBUTES;
+-    if (old_st->st_size != new_st->st_size) filter |= FILE_NOTIFY_CHANGE_SIZE;
+-    if (old_st->st_mtimespec.tv_sec != new_st->st_mtimespec.tv_sec ||
+-        old_st->st_mtimespec.tv_nsec != new_st->st_mtimespec.tv_nsec)
+-        filter |= FILE_NOTIFY_CHANGE_LAST_WRITE;
+-    if (old_st->st_atimespec.tv_sec != new_st->st_atimespec.tv_sec ||
+-        old_st->st_atimespec.tv_nsec != new_st->st_atimespec.tv_nsec)
+-        filter |= FILE_NOTIFY_CHANGE_LAST_ACCESS;
+-    if (old_st->st_ctimespec.tv_sec != new_st->st_ctimespec.tv_sec ||
+-        old_st->st_ctimespec.tv_nsec != new_st->st_ctimespec.tv_nsec)
+-        filter |= FILE_NOTIFY_CHANGE_ATTRIBUTES | FILE_NOTIFY_CHANGE_CREATION;
+-
+-    return filter;
+-}
+-
+ static void change_poll_notify( struct dir *dir, unsigned int action, unsigned int filter,
+-                                const char *name )
++                                unsigned int cookie, const char *name )
+ {
+     struct change_record *record;
+     size_t len;
+@@ -382,7 +356,7 @@ static void change_poll_notify( struct dir *dir, unsigned int action, unsigned i
+         len = strlen( name );
+         if (!(record = malloc( offsetof(struct change_record, event.name[len]) ))) return;
+ 
+-        record->cookie = 0;
++        record->cookie = cookie;
+         record->event.action = action;
+         record->event.len = len;
+         memcpy( record->event.name, name, len );
+@@ -392,127 +366,296 @@ static void change_poll_notify( struct dir *dir, unsigned int action, unsigned i
+     fd_async_wake_up( dir->fd, ASYNC_TYPE_WAIT, STATUS_ALERTED );
+ }
+ 
+-static void change_poll_free_entries( struct dir *dir )
++static const char *fsevents_match_dir( const struct dir *dir, const char *ev_path, size_t ev_len )
+ {
+-    struct change_poll_entry *entry, *next;
++    const char *rel;
+ 
+-    LIST_FOR_EACH_ENTRY_SAFE( entry, next, &dir->poll_entries, struct change_poll_entry, entry )
+-    {
+-        list_remove( &entry->entry );
+-        free( entry->name );
+-        free( entry );
+-    }
++    if (!dir->filter || !dir->fsevents_path) return NULL;
++    if (ev_len <= dir->fsevents_path_len) return NULL;
++    if (strncmp( ev_path, dir->fsevents_path, dir->fsevents_path_len )) return NULL;
++    if (dir->fsevents_path_len > 1 && ev_path[dir->fsevents_path_len] != '/') return NULL;
++
++    rel = (dir->fsevents_path_len == 1) ? (ev_path + 1) : (ev_path + dir->fsevents_path_len + 1);
++    if (!dir->subtree && strchr( rel, '/' )) return NULL;
++    return rel;
+ }
+ 
+-static struct change_poll_entry *change_poll_add_entry( struct dir *dir, const char *name,
+-                                                        const struct stat *st )
++static int fsevents_has_rename( unsigned int flags )
+ {
+-    struct change_poll_entry *entry;
++    return (flags & WINE_FS_EV_RENAMED) && !(flags & WINE_FS_EV_REMOVED);
++}
+ 
+-    if (!(entry = malloc( sizeof(*entry) ))) return NULL;
+-    if (!(entry->name = strdup( name )))
+-    {
+-        free( entry );
+-        return NULL;
+-    }
+-    entry->st = *st;
+-    entry->seen = 1;
+-    list_add_tail( &dir->poll_entries, &entry->entry );
+-    return entry;
++static int fsevents_path_exists( const char *path )
++{
++    struct stat st;
++    return lstat( path, &st ) == 0;
+ }
+ 
+-static void change_poll_scan_dir( struct dir *dir, int initial )
++static int fsevents_paths_overlap( const char *a, size_t alen, const char *b, size_t blen )
+ {
+-    struct change_poll_entry *entry, *next;
+-    struct dirent *de;
+-    char *path;
+-    DIR *unix_dir;
+-    size_t path_len;
++    if (alen <= blen && !strncmp( a, b, alen ) &&
++        (alen == 1 || blen == alen || b[alen] == '/'))
++        return 1;
++    if (blen < alen && !strncmp( b, a, blen ) &&
++        (blen == 1 || a[blen] == '/'))
++        return 1;
++    return 0;
++}
++
++static int fsevents_get_poll_events( struct fd *fd )
++{
++    (void)fd;
++    return POLLIN;
++}
+ 
+-    LIST_FOR_EACH_ENTRY( entry, &dir->poll_entries, struct change_poll_entry, entry )
+-        entry->seen = 0;
++static void fsevents_dispatch_event( const char *ev_path, unsigned int ev_flags, uint64_t ev_id,
++                                     const char *next_path, unsigned int next_flags, uint64_t next_id,
++                                     int *consumed_next )
++{
++    size_t ev_len = strlen( ev_path );
++    size_t next_len = next_path ? strlen( next_path ) : 0;
++    unsigned int name_filter = (ev_flags & WINE_FS_EV_IS_DIR)
++                             ? FILE_NOTIFY_CHANGE_DIR_NAME : FILE_NOTIFY_CHANGE_FILE_NAME;
++    unsigned int mod_filter = FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_SIZE |
++                              FILE_NOTIFY_CHANGE_LAST_ACCESS;
++    unsigned int attrib_filter = FILE_NOTIFY_CHANGE_ATTRIBUTES | FILE_NOTIFY_CHANGE_SECURITY;
++    int has_rename = fsevents_has_rename( ev_flags );
++    int exists = has_rename ? fsevents_path_exists( ev_path ) : 0;
++    int can_pair_next = 0;
++    unsigned int next_name_filter = 0;
++    unsigned int cookie = 0;
++    struct dir *dir;
+ 
+-    if (!(path = change_poll_get_path( dir ))) return;
+-    if (!(unix_dir = opendir( path )))
++    *consumed_next = 0;
++    if (has_rename)
+     {
+-        free( path );
+-        return;
++        if (++fsevents_rename_cookie == 0) fsevents_rename_cookie = 1;
++        cookie = fsevents_rename_cookie;
++        if (!exists && next_path && fsevents_has_rename( next_flags ) && fsevents_path_exists( next_path ))
++        {
++            can_pair_next = 1;
++            next_name_filter = (next_flags & WINE_FS_EV_IS_DIR)
++                             ? FILE_NOTIFY_CHANGE_DIR_NAME : FILE_NOTIFY_CHANGE_FILE_NAME;
++        }
+     }
+ 
+-    path_len = strlen( path );
+-
+-    while ((de = readdir( unix_dir )))
++    LIST_FOR_EACH_ENTRY( dir, &change_list, struct dir, entry )
+     {
+-        struct stat st;
+-        char *full_path;
+-        unsigned int filter;
++        const char *rel;
+ 
+-        if (!strcmp( de->d_name, "." ) || !strcmp( de->d_name, ".." )) continue;
+-        if (!(full_path = malloc( path_len + strlen( de->d_name ) + 2 ))) continue;
+-        snprintf( full_path, path_len + strlen( de->d_name ) + 2, "%s/%s", path, de->d_name );
++        if (!dir->filter || !dir->fsevents_path) continue;
++        if (ev_id && ev_id <= dir->fsevents_min_id) continue;
+ 
+-        if (lstat( full_path, &st ) == -1)
++        if (ev_flags & WINE_FS_EV_RESCAN)
+         {
+-            free( full_path );
++            if (fsevents_paths_overlap( ev_path, ev_len, dir->fsevents_path, dir->fsevents_path_len ))
++                fd_async_wake_up( dir->fd, ASYNC_TYPE_WAIT, STATUS_ALERTED );
+             continue;
+         }
+-        free( full_path );
+ 
+-        if (!(entry = change_poll_find_entry( dir, de->d_name )))
++        rel = fsevents_match_dir( dir, ev_path, ev_len );
++        if (!rel) continue;
++
++        if (ev_flags & WINE_FS_EV_REMOVED)
+         {
+-            entry = change_poll_add_entry( dir, de->d_name, &st );
+-            if (!initial && entry)
++            if (ev_flags & WINE_FS_EV_CREATED)
++                change_poll_notify( dir, FILE_ACTION_ADDED, name_filter | FILE_NOTIFY_CHANGE_CREATION, 0, rel );
++            change_poll_notify( dir, FILE_ACTION_REMOVED, name_filter, 0, rel );
++            continue;
++        }
++
++        if (has_rename)
++        {
++            if (!exists)
++            {
++                const char *rel_next = NULL;
++
++                change_poll_notify( dir, FILE_ACTION_RENAMED_OLD_NAME, name_filter, cookie, rel );
++                if (can_pair_next && (!next_id || next_id > dir->fsevents_min_id))
++                    rel_next = fsevents_match_dir( dir, next_path, next_len );
++                if (rel_next)
++                {
++                    change_poll_notify( dir, FILE_ACTION_RENAMED_NEW_NAME, next_name_filter, cookie, rel_next );
++                    *consumed_next = 1;
++                }
++            }
++            else
+             {
+-                filter = change_poll_name_filter( &st ) | FILE_NOTIFY_CHANGE_CREATION;
+-                change_poll_notify( dir, FILE_ACTION_ADDED, filter, de->d_name );
++                change_poll_notify( dir, FILE_ACTION_RENAMED_NEW_NAME, name_filter, cookie, rel );
++                if (ev_flags & WINE_FS_EV_MODIFIED)
++                    change_poll_notify( dir, FILE_ACTION_MODIFIED, mod_filter, 0, rel );
++                else if (ev_flags & WINE_FS_EV_ATTRIB)
++                    change_poll_notify( dir, FILE_ACTION_MODIFIED, attrib_filter, 0, rel );
+             }
+             continue;
+         }
+ 
+-        entry->seen = 1;
+-        filter = change_poll_modified_filter( &entry->st, &st );
+-        if (!initial && filter) change_poll_notify( dir, FILE_ACTION_MODIFIED, filter, de->d_name );
+-        entry->st = st;
++        if (ev_flags & WINE_FS_EV_CREATED)
++            change_poll_notify( dir, FILE_ACTION_ADDED, name_filter | FILE_NOTIFY_CHANGE_CREATION, 0, rel );
++
++        if (ev_flags & WINE_FS_EV_MODIFIED)
++            change_poll_notify( dir, FILE_ACTION_MODIFIED, mod_filter, 0, rel );
++        else if (ev_flags & WINE_FS_EV_ATTRIB)
++            change_poll_notify( dir, FILE_ACTION_MODIFIED, attrib_filter, 0, rel );
+     }
++}
+ 
+-    closedir( unix_dir );
+-    free( path );
++static void fsevents_poll_event( struct fd *fd, int event )
++{
++    char *cur_path = NULL;
++    unsigned int cur_flags = 0;
++    uint64_t cur_id = 0;
++    uint64_t max_ev_id = 0;
++    int has_cur = 0;
++    struct dir *dir;
++
++    (void)fd;
++    (void)event;
++
++    wine_fsevents_drain_pipe();
++
++    has_cur = wine_fsevents_pop_event( &cur_path, &cur_flags, &cur_id );
++    while (has_cur)
++    {
++        char *next_path = NULL;
++        unsigned int next_flags = 0;
++        uint64_t next_id = 0;
++        int has_next = wine_fsevents_pop_event( &next_path, &next_flags, &next_id );
++        int consumed_next = 0;
++
++        if (cur_id > max_ev_id) max_ev_id = cur_id;
++        fsevents_dispatch_event( cur_path, cur_flags, cur_id,
++                                 has_next ? next_path : NULL, next_flags, next_id,
++                                 &consumed_next );
++        free( cur_path );
++        if (consumed_next)
++        {
++            if (next_id > max_ev_id) max_ev_id = next_id;
++            free( next_path );
++            has_cur = wine_fsevents_pop_event( &cur_path, &cur_flags, &cur_id );
++        }
++        else
++        {
++            cur_path = next_path;
++            cur_flags = next_flags;
++            cur_id = next_id;
++            has_cur = has_next;
++        }
++    }
+ 
+-    LIST_FOR_EACH_ENTRY_SAFE( entry, next, &dir->poll_entries, struct change_poll_entry, entry )
++    if (max_ev_id)
+     {
+-        if (entry->seen) continue;
+-        if (!initial) change_poll_notify( dir, FILE_ACTION_REMOVED,
+-                                          change_poll_name_filter( &entry->st ), entry->name );
+-        list_remove( &entry->entry );
+-        free( entry->name );
+-        free( entry );
++        LIST_FOR_EACH_ENTRY( dir, &change_list, struct dir, entry )
++            if (dir->fsevents_watched && max_ev_id > dir->fsevents_min_id)
++                dir->fsevents_min_id = max_ev_id;
+     }
+ }
+ 
+-static void change_poll_callback( void *private )
++static const struct fd_ops fsevents_fd_ops =
+ {
++    .get_poll_events = fsevents_get_poll_events,
++    .poll_event      = fsevents_poll_event,
++};
++
++static void fsevents_rebuild_watches_now( uint64_t since_id )
++{
++    const char **paths = NULL;
++    size_t cap = 0, count = 0;
+     struct dir *dir;
+ 
++    LIST_FOR_EACH_ENTRY( dir, &change_list, struct dir, entry )
++        if (dir->fsevents_watched && dir->fsevents_path)
++            cap++;
++
++    if (cap)
++    {
++        if (!(paths = malloc( cap * sizeof(*paths) ))) return;
++        LIST_FOR_EACH_ENTRY( dir, &change_list, struct dir, entry )
++            if (dir->fsevents_watched && dir->fsevents_path)
++                paths[count++] = dir->fsevents_path;
++    }
++
++    wine_fsevents_update_paths( paths, count, since_id );
++    fsevents_stream_active = (count > 0);
++    free( paths );
++}
++
++static void fsevents_rebuild_callback( void *private )
++{
++    uint64_t since = fsevents_pending_since_id;
++
+     (void)private;
+-    change_poll_timer = NULL;
++    fsevents_rebuild_timer = NULL;
++    fsevents_pending_since_id = 0;
++    fsevents_rebuild_watches_now( since );
++}
+ 
+-    LIST_FOR_EACH_ENTRY( dir, &change_list, struct dir, entry )
+-        if (dir->filter)
+-            change_poll_scan_dir( dir, 0 );
++static void fsevents_schedule_rebuild( uint64_t since_id )
++{
++    if (!fsevents_stream_active)
++    {
++        if (fsevents_rebuild_timer)
++        {
++            remove_timeout_user( fsevents_rebuild_timer );
++            fsevents_rebuild_timer = NULL;
++        }
++        fsevents_pending_since_id = 0;
++        fsevents_rebuild_watches_now( since_id );
++        return;
++    }
+ 
+-    if (!list_empty( &change_list ))
+-        change_poll_timer = add_timeout_user( CHANGE_POLL_INTERVAL, change_poll_callback, NULL );
++    if (since_id && (!fsevents_pending_since_id || since_id < fsevents_pending_since_id))
++        fsevents_pending_since_id = since_id;
++
++    if (!fsevents_rebuild_timer)
++        fsevents_rebuild_timer = add_timeout_user( FSEVENTS_REBUILD_DEBOUNCE,
++                                                   fsevents_rebuild_callback, NULL );
++}
++
++static void change_poll_free_entries( struct dir *dir )
++{
++    if (dir->fsevents_watched)
++    {
++        dir->fsevents_watched = 0;
++        free( dir->fsevents_path );
++        dir->fsevents_path = NULL;
++        dir->fsevents_path_len = 0;
++        if (!list_empty( &change_list ))
++            fsevents_schedule_rebuild( 0 );
++    }
++    else
++    {
++        free( dir->fsevents_path );
++        dir->fsevents_path = NULL;
++        dir->fsevents_path_len = 0;
++    }
+ }
+ 
+ static void change_poll_adjust_changes( struct dir *dir )
+ {
+-    if (list_empty( &dir->poll_entries ))
++    char *path;
++
++    if (dir->fsevents_watched) return;
++
++    if (!fsevents_fd)
+     {
+-        change_poll_scan_dir( dir, 1 );
++        int read_fd = wine_fsevents_init();
++        if (read_fd == -1) return;
++        fsevents_fd = create_anonymous_fd( &fsevents_fd_ops, read_fd, NULL, 0 );
++        if (!fsevents_fd)
++        {
++            wine_fsevents_shutdown();
++            return;
++        }
++        set_fd_events( fsevents_fd, POLLIN );
+     }
+ 
+-    if (!change_poll_timer)
+-        change_poll_timer = add_timeout_user( CHANGE_POLL_INTERVAL, change_poll_callback, NULL );
++    if (!(path = change_poll_get_path( dir ))) return;
++    dir->fsevents_path = path;
++    dir->fsevents_path_len = strlen( path );
++    dir->fsevents_min_id = wine_fsevents_current_id();
++    dir->fsevents_watched = 1;
++    fsevents_schedule_rebuild( dir->fsevents_min_id );
+ }
+ 
+ #else
+@@ -663,10 +806,18 @@ static void dir_destroy( struct object *obj )
+         inotify_fd = NULL;
+     }
+ #if defined(__APPLE__) && !defined(HAVE_SYS_INOTIFY_H)
+-    if (change_poll_timer && list_empty( &change_list ))
++    if (fsevents_fd && list_empty( &change_list ))
+     {
+-        remove_timeout_user( change_poll_timer );
+-        change_poll_timer = NULL;
++        if (fsevents_rebuild_timer)
++        {
++            remove_timeout_user( fsevents_rebuild_timer );
++            fsevents_rebuild_timer = NULL;
++        }
++        fsevents_pending_since_id = 0;
++        fsevents_stream_active = 0;
++        wine_fsevents_shutdown();
++        release_object( fsevents_fd );
++        fsevents_fd = NULL;
+     }
+ #endif
+ }
+@@ -1375,7 +1526,10 @@ struct object *create_dir_obj( struct fd *fd, unsigned int access, mode_t mode )
+     dir->client_process = NULL;
+     set_fd_user( fd, &dir_fd_ops, &dir->obj );
+ #if defined(__APPLE__) && !defined(HAVE_SYS_INOTIFY_H)
+-    list_init( &dir->poll_entries );
++    dir->fsevents_path = NULL;
++    dir->fsevents_path_len = 0;
++    dir->fsevents_min_id = 0;
++    dir->fsevents_watched = 0;
+ #endif
+ 
+     dir_add_to_existing_notify( dir );
+diff --git a/server/fsevents_macos.c b/server/fsevents_macos.c
+new file mode 100644
+index 0000000..fafdf60
+--- /dev/null
++++ b/server/fsevents_macos.c
+@@ -0,0 +1,524 @@
++/*
++ * macOS FSEvents backend for wineserver change notifications
++ *
++ * Replaces the 50 ms recursive directory polling fallback with an
++ * event-driven CoreServices FSEventStream running on a serial GCD
++ * queue, signaling wineserver's kqueue loop via a non-blocking pipe.
++ */
++
++#ifdef __APPLE__
++
++#include <CoreServices/CoreServices.h>
++#include <dispatch/dispatch.h>
++#include <os/lock.h>
++#include <errno.h>
++#include <fcntl.h>
++#include <limits.h>
++#include <stdlib.h>
++#include <string.h>
++#include <unistd.h>
++
++#include "fsevents_macos.h"
++
++#define MAX_QUEUED_EVENTS 16384
++
++struct fs_ev_node
++{
++    struct fs_ev_node *next;
++    char *path;
++    unsigned int flags;
++    uint64_t event_id;
++};
++
++static int pipe_fds[2] = { -1, -1 };
++static dispatch_queue_t fsevents_queue = NULL;
++static FSEventStreamRef fsevents_stream = NULL;
++static os_unfair_lock fsevents_lock = OS_UNFAIR_LOCK_INIT;
++static int pipe_signaled = 0;
++
++static struct fs_ev_node *ev_head = NULL;
++static struct fs_ev_node *ev_tail = NULL;
++static size_t ev_count = 0;
++
++static char **active_roots = NULL;
++static size_t active_root_count = 0;
++
++static void fsevents_barrier(void *ctx)
++{
++    (void)ctx;
++}
++
++static char *dup_clean_path(const char *src)
++{
++    size_t len;
++    char *copy;
++
++    if (!src) return NULL;
++    len = strlen(src);
++    while (len > 1 && src[len - 1] == '/') len--;
++    copy = malloc(len + 1);
++    if (!copy) return NULL;
++    memcpy(copy, src, len);
++    copy[len] = '\0';
++    return copy;
++}
++
++static int cmp_str_ptr(const void *a, const void *b)
++{
++    const char *const *sa = (const char *const *)a;
++    const char *const *sb = (const char *const *)b;
++    return strcmp(*sa, *sb);
++}
++
++static int path_is_ancestor(const char *parent, const char *child)
++{
++    size_t plen = strlen(parent);
++
++    if (strncmp(child, parent, plen) != 0) return 0;
++    return (plen == 1 && parent[0] == '/') || child[plen] == '\0' || child[plen] == '/';
++}
++
++static unsigned int path_depth(const char *p)
++{
++    unsigned int depth = 0;
++
++    if (!p) return 0;
++    while (*p)
++    {
++        if (*p == '/') depth++;
++        p++;
++    }
++    return depth;
++}
++
++static int common_dir_prefix(const char *a, const char *b, char *out, size_t out_sz)
++{
++    size_t i = 0;
++    size_t last_slash = 0;
++    size_t cut = 0;
++
++    if (!a || !b || !out || out_sz < 2) return 0;
++    while (a[i] && b[i] && a[i] == b[i])
++    {
++        if (a[i] == '/') last_slash = i;
++        i++;
++    }
++    if ((a[i] == '\0' && (b[i] == '\0' || b[i] == '/')) ||
++        (b[i] == '\0' && a[i] == '/'))
++    {
++        cut = i;
++    }
++    else if (last_slash > 0)
++    {
++        cut = last_slash;
++    }
++    else
++    {
++        return 0;
++    }
++    if (cut == 0 || cut >= out_sz) return 0;
++    memcpy(out, a, cut);
++    out[cut] = '\0';
++    return 1;
++}
++
++static void prune_sorted_roots(char **list, size_t *count_io)
++{
++    size_t n = *count_io;
++    size_t out = 0;
++    size_t i;
++
++    if (n > 1)
++        qsort(list, n, sizeof(*list), cmp_str_ptr);
++
++    for (i = 0; i < n; i++)
++    {
++        if (!list[i]) continue;
++        if (out > 0 && path_is_ancestor(list[out - 1], list[i]))
++        {
++            free(list[i]);
++            continue;
++        }
++        list[out++] = list[i];
++    }
++    *count_io = out;
++}
++
++static void free_root_list(char **roots, size_t count)
++{
++    size_t i;
++
++    if (!roots) return;
++    for (i = 0; i < count; i++) free(roots[i]);
++    free(roots);
++}
++
++static void free_queued_events(void)
++{
++    struct fs_ev_node *node;
++    struct fs_ev_node *next;
++
++    os_unfair_lock_lock(&fsevents_lock);
++    node = ev_head;
++    ev_head = NULL;
++    ev_tail = NULL;
++    ev_count = 0;
++    pipe_signaled = 0;
++    os_unfair_lock_unlock(&fsevents_lock);
++
++    while (node)
++    {
++        next = node->next;
++        free(node->path);
++        free(node);
++        node = next;
++    }
++}
++
++static void signal_pipe_locked(void)
++{
++    static const char wake_byte = 1;
++    ssize_t ret;
++
++    if (pipe_signaled || pipe_fds[1] == -1) return;
++    pipe_signaled = 1;
++    do
++    {
++        ret = write(pipe_fds[1], &wake_byte, 1);
++    } while (ret == -1 && errno == EINTR);
++}
++
++static void fsevents_callback(ConstFSEventStreamRef stream, void *client_info,
++                              size_t num_events, void *event_paths,
++                              const FSEventStreamEventFlags event_flags[],
++                              const FSEventStreamEventId event_ids[])
++{
++    const char *const *paths = (const char *const *)event_paths;
++    struct fs_ev_node *batch_head = NULL;
++    struct fs_ev_node *batch_tail = NULL;
++    size_t batch_count = 0;
++    size_t i;
++
++    (void)stream;
++    (void)client_info;
++
++    for (i = 0; i < num_events; i++)
++    {
++        FSEventStreamEventFlags f = event_flags[i];
++        unsigned int mapped = 0;
++        struct fs_ev_node *node;
++        char *clean;
++
++        if (f & (kFSEventStreamEventFlagHistoryDone | kFSEventStreamEventFlagEventIdsWrapped))
++            continue;
++
++        if (f & kFSEventStreamEventFlagItemCreated)   mapped |= WINE_FS_EV_CREATED;
++        if (f & kFSEventStreamEventFlagItemRemoved)   mapped |= WINE_FS_EV_REMOVED;
++        if (f & kFSEventStreamEventFlagItemRenamed)   mapped |= WINE_FS_EV_RENAMED;
++        if (f & kFSEventStreamEventFlagItemModified)  mapped |= WINE_FS_EV_MODIFIED;
++        if (f & (kFSEventStreamEventFlagItemInodeMetaMod |
++                 kFSEventStreamEventFlagItemXattrMod |
++                 kFSEventStreamEventFlagItemChangeOwner |
++                 kFSEventStreamEventFlagItemFinderInfoMod))
++            mapped |= WINE_FS_EV_ATTRIB;
++        if (f & kFSEventStreamEventFlagItemIsDir)     mapped |= WINE_FS_EV_IS_DIR;
++        if (f & (kFSEventStreamEventFlagMustScanSubDirs |
++                 kFSEventStreamEventFlagUserDropped |
++                 kFSEventStreamEventFlagKernelDropped |
++                 kFSEventStreamEventFlagRootChanged))
++            mapped |= WINE_FS_EV_RESCAN;
++
++        if (!mapped || !paths[i]) continue;
++        clean = dup_clean_path(paths[i]);
++        if (!clean) continue;
++
++        node = malloc(sizeof(*node));
++        if (!node)
++        {
++            free(clean);
++            continue;
++        }
++        node->next = NULL;
++        node->path = clean;
++        node->flags = mapped;
++        node->event_id = (uint64_t)event_ids[i];
++
++        if (!batch_head) batch_head = node;
++        else batch_tail->next = node;
++        batch_tail = node;
++        batch_count++;
++    }
++
++    if (!batch_head) return;
++
++    os_unfair_lock_lock(&fsevents_lock);
++    if (ev_count >= MAX_QUEUED_EVENTS)
++    {
++        if (ev_tail) ev_tail->flags |= WINE_FS_EV_RESCAN;
++        signal_pipe_locked();
++        os_unfair_lock_unlock(&fsevents_lock);
++        while (batch_head)
++        {
++            struct fs_ev_node *next = batch_head->next;
++            free(batch_head->path);
++            free(batch_head);
++            batch_head = next;
++        }
++        return;
++    }
++
++    if (!ev_head) ev_head = batch_head;
++    else ev_tail->next = batch_head;
++    ev_tail = batch_tail;
++    ev_count += batch_count;
++    signal_pipe_locked();
++    os_unfair_lock_unlock(&fsevents_lock);
++}
++
++int wine_fsevents_init(void)
++{
++    int flags;
++
++    if (pipe_fds[0] != -1) return pipe_fds[0];
++    if (pipe(pipe_fds) == -1) return -1;
++
++    flags = fcntl(pipe_fds[0], F_GETFL);
++    if (flags != -1) fcntl(pipe_fds[0], F_SETFL, flags | O_NONBLOCK);
++    fcntl(pipe_fds[0], F_SETFD, FD_CLOEXEC);
++
++    flags = fcntl(pipe_fds[1], F_GETFL);
++    if (flags != -1) fcntl(pipe_fds[1], F_SETFL, flags | O_NONBLOCK);
++    fcntl(pipe_fds[1], F_SETFD, FD_CLOEXEC);
++
++    if (!fsevents_queue)
++    {
++        fsevents_queue = dispatch_queue_create("org.winehq.wineserver.fsevents",
++                                               DISPATCH_QUEUE_SERIAL);
++        if (!fsevents_queue)
++        {
++            close(pipe_fds[0]);
++            close(pipe_fds[1]);
++            pipe_fds[0] = pipe_fds[1] = -1;
++            return -1;
++        }
++    }
++
++    return pipe_fds[0];
++}
++
++void wine_fsevents_shutdown(void)
++{
++    wine_fsevents_update_paths(NULL, 0, 0);
++    free_queued_events();
++
++    if (pipe_fds[1] != -1)
++    {
++        close(pipe_fds[1]);
++        pipe_fds[1] = -1;
++    }
++    /* pipe_fds[0] is owned and closed by the Wine anonymous fd object on release */
++    pipe_fds[0] = -1;
++}
++
++uint64_t wine_fsevents_current_id(void)
++{
++    return (uint64_t)FSEventsGetCurrentEventId();
++}
++
++int wine_fsevents_update_paths(const char *const *paths, size_t count, uint64_t min_pending_id)
++{
++    char **roots = NULL;
++    size_t root_count = 0;
++    size_t i;
++    int same = 0;
++    int had_stream = 0;
++    FSEventStreamEventId latest = kFSEventStreamEventIdSinceNow;
++    FSEventStreamEventId since_id = kFSEventStreamEventIdSinceNow;
++    CFMutableArrayRef cf_paths = NULL;
++    FSEventStreamRef new_stream = NULL;
++
++    if (count > 0 && paths)
++    {
++        roots = calloc(count, sizeof(*roots));
++        if (!roots) return -1;
++        for (i = 0; i < count; i++)
++        {
++            if (!paths[i] || !paths[i][0]) continue;
++            roots[root_count] = dup_clean_path(paths[i]);
++            if (roots[root_count]) root_count++;
++        }
++        prune_sorted_roots(roots, &root_count);
++
++        /* Collapse dense sibling plugin/content subtrees into their shared parent (>= depth 4) */
++        while (root_count > 8)
++        {
++            int reduced = 0;
++            char **next_roots = calloc(root_count, sizeof(*next_roots));
++            size_t next_count = 0;
++
++            if (!next_roots) break;
++            i = 0;
++            while (i < root_count)
++            {
++                if (i + 3 < root_count)
++                {
++                    char prefix[PATH_MAX];
++
++                    if (common_dir_prefix(roots[i], roots[i + 3], prefix, sizeof(prefix)) &&
++                        path_depth(prefix) >= 4)
++                    {
++                        char *dup = strdup(prefix);
++                        if (dup)
++                        {
++                            next_roots[next_count++] = dup;
++                            while (i < root_count && path_is_ancestor(prefix, roots[i]))
++                            {
++                                free(roots[i]);
++                                roots[i] = NULL;
++                                i++;
++                            }
++                            reduced = 1;
++                            continue;
++                        }
++                    }
++                }
++                next_roots[next_count++] = roots[i];
++                roots[i] = NULL;
++                i++;
++            }
++            free(roots);
++            roots = next_roots;
++            root_count = next_count;
++            if (!reduced) break;
++            prune_sorted_roots(roots, &root_count);
++        }
++    }
++
++    if (root_count == active_root_count)
++    {
++        same = 1;
++        for (i = 0; i < root_count; i++)
++        {
++            if (strcmp(roots[i], active_roots[i]) != 0)
++            {
++                same = 0;
++                break;
++            }
++        }
++        if (same)
++        {
++            free_root_list(roots, root_count);
++            return 0;
++        }
++    }
++
++    if (fsevents_stream)
++    {
++        had_stream = 1;
++        latest = FSEventStreamGetLatestEventId(fsevents_stream);
++        FSEventStreamStop(fsevents_stream);
++        FSEventStreamInvalidate(fsevents_stream);
++        FSEventStreamRelease(fsevents_stream);
++        fsevents_stream = NULL;
++        if (fsevents_queue)
++            dispatch_sync_f(fsevents_queue, NULL, fsevents_barrier);
++    }
++
++    if (min_pending_id != 0)
++        since_id = (FSEventStreamEventId)min_pending_id;
++    else if (had_stream && latest != kFSEventStreamEventIdSinceNow && latest != 0)
++        since_id = latest;
++    else
++        since_id = FSEventsGetCurrentEventId();
++
++    free_root_list(active_roots, active_root_count);
++    active_roots = roots;
++    active_root_count = root_count;
++
++    if (root_count == 0)
++        return 0;
++
++    if (!fsevents_queue)
++        return -1;
++
++    cf_paths = CFArrayCreateMutable(kCFAllocatorDefault, (CFIndex)root_count, &kCFTypeArrayCallBacks);
++    if (!cf_paths)
++        return -1;
++
++    for (i = 0; i < root_count; i++)
++    {
++        CFStringRef s = CFStringCreateWithCString(kCFAllocatorDefault, active_roots[i], kCFStringEncodingUTF8);
++        if (s)
++        {
++            CFArrayAppendValue(cf_paths, s);
++            CFRelease(s);
++        }
++    }
++
++    if (CFArrayGetCount(cf_paths) > 0)
++    {
++        new_stream = FSEventStreamCreate(
++            kCFAllocatorDefault,
++            fsevents_callback,
++            NULL,
++            cf_paths,
++            since_id,
++            0.005,
++            kFSEventStreamCreateFlagNoDefer | kFSEventStreamCreateFlagFileEvents);
++    }
++    CFRelease(cf_paths);
++
++    if (!new_stream)
++        return -1;
++
++    FSEventStreamSetDispatchQueue(new_stream, fsevents_queue);
++    if (!FSEventStreamStart(new_stream))
++    {
++        FSEventStreamInvalidate(new_stream);
++        FSEventStreamRelease(new_stream);
++        return -1;
++    }
++
++    fsevents_stream = new_stream;
++    return 0;
++}
++
++void wine_fsevents_drain_pipe(void)
++{
++    char buf[256];
++    ssize_t r;
++
++    if (pipe_fds[0] == -1) return;
++    do
++    {
++        r = read(pipe_fds[0], buf, sizeof(buf));
++    } while (r > 0 || (r == -1 && errno == EINTR));
++
++    os_unfair_lock_lock(&fsevents_lock);
++    pipe_signaled = 0;
++    os_unfair_lock_unlock(&fsevents_lock);
++}
++
++int wine_fsevents_pop_event(char **path_out, unsigned int *flags_out, uint64_t *id_out)
++{
++    struct fs_ev_node *node;
++
++    os_unfair_lock_lock(&fsevents_lock);
++    node = ev_head;
++    if (node)
++    {
++        ev_head = node->next;
++        if (!ev_head) ev_tail = NULL;
++        if (ev_count > 0) ev_count--;
++    }
++    os_unfair_lock_unlock(&fsevents_lock);
++
++    if (!node) return 0;
++    *path_out = node->path;
++    *flags_out = node->flags;
++    if (id_out) *id_out = node->event_id;
++    free(node);
++    return 1;
++}
++
++#endif /* __APPLE__ */
+diff --git a/server/fsevents_macos.h b/server/fsevents_macos.h
+new file mode 100644
+index 0000000..baeea25
+--- /dev/null
++++ b/server/fsevents_macos.h
+@@ -0,0 +1,33 @@
++/*
++ * macOS FSEvents backend for wineserver change notifications
++ *
++ * Kept separate from Wine Windows headers to avoid CoreServices/Carbon
++ * typedef collisions with windef.h / winternl.h.
++ */
++
++#ifndef __WINE_SERVER_FSEVENTS_MACOS_H
++#define __WINE_SERVER_FSEVENTS_MACOS_H
++
++#ifdef __APPLE__
++
++#include <stddef.h>
++#include <stdint.h>
++
++#define WINE_FS_EV_CREATED  0x01u
++#define WINE_FS_EV_REMOVED  0x02u
++#define WINE_FS_EV_MODIFIED 0x04u
++#define WINE_FS_EV_RENAMED  0x08u
++#define WINE_FS_EV_IS_DIR   0x10u
++#define WINE_FS_EV_RESCAN   0x20u
++#define WINE_FS_EV_ATTRIB   0x40u
++
++int wine_fsevents_init(void);
++void wine_fsevents_shutdown(void);
++uint64_t wine_fsevents_current_id(void);
++int wine_fsevents_update_paths(const char *const *paths, size_t count, uint64_t min_pending_id);
++void wine_fsevents_drain_pipe(void);
++int wine_fsevents_pop_event(char **path_out, unsigned int *flags_out, uint64_t *id_out);
++
++#endif /* __APPLE__ */
++
++#endif /* __WINE_SERVER_FSEVENTS_MACOS_H */

@@ -95,6 +95,112 @@ class LauncherRendererTests(unittest.TestCase):
                     self.assertEqual(launched.args[0][2:], [*flags, *launcher.EDITOR_FLAGS])
                     self.assertEqual(launched.kwargs['env']['MULLION_SHADER_CACHE_PATH'], str(state / 'cache' / cache))
 
+    def test_perf_profiles_and_runtime_app_override(self):
+        with tempfile.TemporaryDirectory() as work:
+            state = Path(work).resolve()
+            game = state / 'Fortnite'
+            editor = game / launcher.EDITOR
+            editor.parent.mkdir(parents=True)
+            editor.touch()
+            prefix = state / 'prefix'
+            prefix.mkdir()
+            (prefix / 'system.reg').touch()
+            custom_app = state / 'CustomWine.app'
+            for name in ('wine', 'wineserver'):
+                binary = custom_app / 'Contents/MacOS' / name
+                binary.parent.mkdir(parents=True, exist_ok=True)
+                binary.touch()
+
+            for profile, expect_tso_zero, expect_4k_zero in (
+                ('legacy', False, False),
+                ('fast', False, True),
+                ('aggressive', True, True),
+            ):
+                with self.subTest(profile=profile), \
+                        patch.object(sys, 'argv', [
+                            'launcher', '--state-dir', work, '--game', str(game),
+                            '--renderer', 'd3d11', '--perf-profile', profile,
+                            '--runtime-app', str(custom_app),
+                        ]), \
+                        patch.object(launcher.platform, 'system', return_value='Darwin'), \
+                        patch.object(launcher.platform, 'machine', return_value='arm64'), \
+                        patch.object(launcher.platform, 'mac_ver', return_value=('27.2.1', (), '')), \
+                        patch.object(launcher, 'exclusive_operation', return_value=nullcontext()), \
+                        patch.object(launcher, 'prepare_runtime') as prepare, \
+                        patch.object(launcher, 'install_lore_winsock') as winsock, \
+                        patch.object(launcher, 'install_editor_defaults'), \
+                        patch.object(launcher.subprocess, 'check_output', return_value=r'C:\users\tester\AppData\Local'), \
+                        patch.object(launcher.subprocess, 'run', return_value=CompletedProcess([], 0)) as run:
+                    self.assertEqual(launcher.main(), 0)
+                    prepare.assert_not_called()
+                    winsock.assert_not_called()
+                    env = run.call_args_list[0].kwargs['env']
+                    self.assertEqual(env.get('FEX_TSOENABLED') == '0', expect_tso_zero)
+                    self.assertEqual(env.get('FEX_DISABLEL2CACHE') == '1', expect_tso_zero)
+                    self.assertEqual(env.get('WINE_4K_PAGES') == '0', expect_4k_zero)
+
+    def test_cached_local_app_data_and_runtime_fingerprint_skip_redundant_checks(self):
+        with tempfile.TemporaryDirectory() as work:
+            state = Path(work).resolve()
+            game = state / 'Fortnite'
+            editor = game / launcher.EDITOR
+            editor.parent.mkdir(parents=True)
+            editor.touch()
+            prefix = state / 'prefix'
+            local_app_data = prefix / 'drive_c/users/tester/AppData/Local'
+            local_app_data.mkdir(parents=True)
+            (prefix / 'system.reg').touch()
+            runtime = launcher.runtime_path(state, False)
+            for rel in (launcher.ARM64_NTDLL, launcher.ARM64_WINSOCK, *launcher.SERVER_PATHS):
+                target = runtime / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(b'stub')
+            fp = launcher.runtime_fingerprint(runtime, False, 500)
+            self.assertIsNotNone(fp)
+
+            # First call with matching fingerprint skips verify_runtime
+            with patch.object(launcher, 'install_lore_winsock') as winsock, \
+                    patch.object(launcher, 'install_watchers') as watchers, \
+                    patch.object(launcher, 'verify_runtime') as verify:
+                launcher.prepare_runtime(state, None, False, 500, cached_verification=fp, force_verify=False)
+                winsock.assert_not_called()
+                watchers.assert_not_called()
+                verify.assert_not_called()
+
+            # Modifying a file invalidates the fingerprint and triggers verify_runtime
+            (runtime / launcher.ARM64_NTDLL).write_bytes(b'modified-binary')
+            with patch.object(launcher, 'install_lore_winsock') as winsock, \
+                    patch.object(launcher, 'install_watchers') as watchers, \
+                    patch.object(launcher, 'verify_runtime') as verify:
+                launcher.prepare_runtime(state, None, False, 500, cached_verification=fp, force_verify=False)
+                winsock.assert_called_once()
+                watchers.assert_called_once()
+                verify.assert_called_once()
+
+            # Cached local_app_data in launcher.json skips wine cmd echo %LOCALAPPDATA%
+            (state / 'launcher.json').write_text(json.dumps({
+                'game': str(game),
+                'local_app_data': str(local_app_data),
+            }))
+            custom_app = state / 'CustomWine.app'
+            for name in ('wine', 'wineserver'):
+                binary = custom_app / 'Contents/MacOS' / name
+                binary.parent.mkdir(parents=True, exist_ok=True)
+                binary.touch()
+            with patch.object(sys, 'argv', [
+                    'launcher', '--state-dir', work, '--game', str(game),
+                    '--runtime-app', str(custom_app),
+                ]), \
+                    patch.object(launcher.platform, 'system', return_value='Darwin'), \
+                    patch.object(launcher.platform, 'machine', return_value='arm64'), \
+                    patch.object(launcher.platform, 'mac_ver', return_value=('27.2.1', (), '')), \
+                    patch.object(launcher, 'exclusive_operation', return_value=nullcontext()), \
+                    patch.object(launcher, 'install_editor_defaults'), \
+                    patch.object(launcher.subprocess, 'check_output') as check_output, \
+                    patch.object(launcher.subprocess, 'run', return_value=CompletedProcess([], 0)):
+                self.assertEqual(launcher.main(), 0)
+                check_output.assert_not_called()
+
 
 class DistributionUpdateTests(unittest.TestCase):
     old_build = '++Fortnite+Release-43.00-CL-59596594-Windows'
@@ -228,6 +334,7 @@ class EditorDefaultsTests(unittest.TestCase):
 
             config = local / 'UnrealEditorFortnite/Saved/Config/WindowsEditor'
             editor = (config / 'Editor.ini').read_text()
+            self.assertIn('r.CEFGPUAcceleration=0\n', editor)
             self.assertIn('t.MaxFPS=60\n', editor)
             self.assertIn('r.Editor.Viewport.ScreenPercentage=40\n', editor)
             self.assertIn('r.ScreenPercentage=40\n', editor)
