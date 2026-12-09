@@ -1,6 +1,7 @@
-from contextlib import nullcontext
+from contextlib import nullcontext, redirect_stdout
 import importlib.util
 import hashlib
+import io
 import json
 from pathlib import Path
 from subprocess import CompletedProcess
@@ -393,12 +394,16 @@ class EditorDefaultsTests(unittest.TestCase):
             config = local / 'UnrealEditorFortnite/Saved/Config/WindowsEditor'
             editor = (config / 'Editor.ini').read_text()
             self.assertIn('r.CEFGPUAcceleration=0\n', editor)
-            self.assertIn('r.CEFGPUAcceleration=0\n', (config / 'Engine.ini').read_text())
+            self.assertIn('HomeScreen.EnableHomeScreen=0\n', editor)
+            engine = (config / 'Engine.ini').read_text()
+            self.assertIn('r.CEFGPUAcceleration=0\n', engine)
+            self.assertIn('HomeScreen.EnableHomeScreen=0\n', engine)
             self.assertIn('t.MaxFPS=60\n', editor)
             self.assertIn('r.Editor.Viewport.ScreenPercentage=40\n', editor)
             self.assertIn('r.ScreenPercentage=40\n', editor)
             self.assertIn('FrameRateLimit=30.000000\n', (config / 'GameUserSettings.ini').read_text())
             viewports = (config / 'EditorPerProjectUserSettings.ini').read_text()
+            self.assertIn('bOnlyShowUnseenNewsOnStartup=True', viewports)
             self.assertIn('Viewport 1.LayoutType=OnePane\n', viewports)
             for viewport in ('OnePane.Viewport 1.Viewport0', 'OnePane.Viewport 2.Viewport0'):
                 entry, = (line for line in viewports.splitlines() if f'ConfigName="{viewport}"' in line)
@@ -438,11 +443,113 @@ class EditorDefaultsTests(unittest.TestCase):
 
             launcher.install_editor_defaults(prefix, local, None)
             engine_ini = config / 'Engine.ini'
+            user_ini = config / 'EditorPerProjectUserSettings.ini'
             self.assertIn('r.CEFGPUAcceleration=0\n', engine_ini.read_text())
+            self.assertIn('HomeScreen.EnableHomeScreen=0\n', engine_ini.read_text())
+            self.assertIn('bOnlyShowUnseenNewsOnStartup=True\n', user_ini.read_text())
 
-            engine_ini.write_text('[ConsoleVariables]\nr.CEFGPUAcceleration=1\n')
+            engine_ini.write_text('[ConsoleVariables]\nr.CEFGPUAcceleration=1\nHomeScreen.EnableHomeScreen=1\n')
+            user_ini.write_text('[/Script/ValkyrieEditor.ValkyrieEditorConfig]\nbOnlyShowUnseenNewsOnStartup=False\n')
             launcher.install_editor_defaults(prefix, local, None)
-            self.assertEqual(engine_ini.read_text(), '[ConsoleVariables]\nr.CEFGPUAcceleration=1\n')
+            self.assertEqual(engine_ini.read_text(), '[ConsoleVariables]\nr.CEFGPUAcceleration=1\nHomeScreen.EnableHomeScreen=1\n')
+            self.assertEqual(user_ini.read_text(), '[/Script/ValkyrieEditor.ValkyrieEditorConfig]\nbOnlyShowUnseenNewsOnStartup=False\n')
+
+
+class EditorShutdownTests(unittest.TestCase):
+    def test_monitor_ignores_previous_log_and_classifies_named_pipe_teardown(self):
+        with tempfile.TemporaryDirectory() as work:
+            log_path = Path(work) / 'UnrealEditorFortnite.log'
+            log_path.write_text(
+                'LogCore: Engine exit requested (reason: UUnrealEdEngine::CloseEditor())\n'
+                'WindowsPlatformNamedPipe.cpp FAILED (Disconnecting Named Pipe)\n'
+            )
+            closing_calls = []
+            monitor = launcher.EditorShutdownMonitor(log_path, on_closing=lambda: closing_calls.append(True))
+            monitor.poll_once()
+            self.assertEqual(closing_calls, [])
+            self.assertFalse(monitor.is_known_teardown_exit(3))
+
+            # Simulate UEFN rotating the log file on launch
+            log_path.unlink()
+            log_path.write_text('LogInit: Display: Starting UEFN\n')
+            monitor.poll_once()
+            self.assertEqual(closing_calls, [])
+
+            with log_path.open('a') as stream:
+                stream.write('LogCore: Engine exit requested (reason: UUnrealEdEngine::CloseEditor())\n')
+            monitor.poll_once()
+            self.assertEqual(closing_calls, [True])
+            self.assertFalse(monitor.is_known_teardown_exit(3))
+
+            with log_path.open('a') as stream:
+                stream.write(
+                    'LogWindows: Error: Fatal error: [File:Z:/UEVFS/Root/Engine/Source/Runtime/Core/Private/Windows/WindowsPlatformNamedPipe.cpp] [Line: 34]\n'
+                    'FAILED (Disconnecting Named Pipe) with GetLastError() 0: Pipe listening.!\n'
+                )
+            monitor.poll_once()
+            self.assertEqual(closing_calls, [True])
+            self.assertTrue(monitor.is_known_teardown_exit(3))
+            self.assertFalse(monitor.is_known_teardown_exit(1))
+
+    def test_monitor_does_not_mask_real_crash_exit_code(self):
+        with tempfile.TemporaryDirectory() as work:
+            log_path = Path(work) / 'UnrealEditorFortnite.log'
+            closing_calls = []
+            monitor = launcher.EditorShutdownMonitor(log_path, on_closing=lambda: closing_calls.append(True))
+            log_path.write_text(
+                'LogWindows: FPlatformMisc::RequestExitWithStatus(1, 3, WindowsPlatformCrashContext.EngineUnhandledExceptionFilter)\n'
+            )
+            monitor.poll_once()
+            self.assertFalse(monitor.is_known_teardown_exit(3))
+
+    def test_launcher_normalizes_known_teardown_exit_and_prints_closing_feedback(self):
+        with tempfile.TemporaryDirectory() as work:
+            state = Path(work).resolve()
+            game = state / 'Fortnite'
+            editor = game / launcher.EDITOR
+            editor.parent.mkdir(parents=True)
+            editor.touch()
+            prefix = state / 'prefix'
+            local_app_data = prefix / 'drive_c/users/tester/AppData/Local'
+            editor_log = local_app_data / launcher.EDITOR_LOG_RELATIVE
+            editor_log.parent.mkdir(parents=True)
+            (prefix / 'system.reg').touch()
+            custom_app = state / 'CustomWine.app'
+            for name in ('wine', 'wineserver'):
+                binary = custom_app / 'Contents/MacOS' / name
+                binary.parent.mkdir(parents=True, exist_ok=True)
+                binary.touch()
+            (state / 'launcher.json').write_text(json.dumps({
+                'game': str(game),
+                'runtime_app': str(custom_app),
+                'local_app_data': str(local_app_data),
+            }))
+
+            def fake_run(cmd, **_kwargs):
+                if cmd[0].endswith('/wine'):
+                    editor_log.write_text(
+                        'LogCore: Engine exit requested (reason: UUnrealEdEngine::CloseEditor())\n'
+                        'LogWindows: Error: Fatal error: [File:Z:/UEVFS/Root/Engine/Source/Runtime/Core/Private/Windows/WindowsPlatformNamedPipe.cpp] [Line: 34]\n'
+                        'FAILED (Disconnecting Named Pipe) with GetLastError() 0: Pipe listening.!\n'
+                    )
+                    return CompletedProcess(cmd, 3)
+                return CompletedProcess(cmd, 0)
+
+            stdout = io.StringIO()
+            with redirect_stdout(stdout), \
+                    patch.object(sys, 'argv', ['launcher', '--state-dir', work]), \
+                    patch.object(launcher.platform, 'system', return_value='Darwin'), \
+                    patch.object(launcher.platform, 'machine', return_value='arm64'), \
+                    patch.object(launcher.platform, 'mac_ver', return_value=('27.2.1', (), '')), \
+                    patch.object(launcher, 'exclusive_operation', return_value=nullcontext()), \
+                    patch.object(launcher, 'install_editor_defaults'), \
+                    patch.object(launcher.subprocess, 'run', side_effect=fake_run):
+                self.assertEqual(launcher.main(), 0)
+
+            output = stdout.getvalue()
+            self.assertIn('Closing UEFN… waiting for the editor to finish shutting down.', output)
+            self.assertIn('Stopping Wine background processes…', output)
+            self.assertIn('UEFN closed.', output)
 
 
 if __name__ == '__main__':

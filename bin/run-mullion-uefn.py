@@ -10,6 +10,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -45,6 +46,109 @@ EDITOR_FLAGS = (
     '-PixelStreamingEncoderCodec=VP8',
 )
 EDITOR_DEFAULTS = ROOT / 'config/uefn-editor-defaults'
+EDITOR_LOG_RELATIVE = Path('UnrealEditorFortnite/Saved/Logs/UnrealEditorFortnite.log')
+CLOSE_REQUEST_MARKERS = (
+    b'Engine exit requested (reason: UUnrealEdEngine::CloseEditor())',
+    b'EngineExit() was called',
+)
+NAMED_PIPE_FILE_MARKER = b'WindowsPlatformNamedPipe.cpp'
+NAMED_PIPE_MSG_MARKER = b'Disconnecting Named Pipe'
+UNHANDLED_CRASH_MARKER = b'EngineUnhandledExceptionFilter'
+
+
+class EditorShutdownMonitor:
+    """Watch UEFN's log during a launch to report shutdown progress and classify teardown errors."""
+
+    def __init__(self, log_path, on_closing, poll_interval=0.5):
+        self.log_path = Path(log_path)
+        self.on_closing = on_closing
+        self.poll_interval = poll_interval
+        self.saw_close_request = False
+        self.saw_unhandled_crash = False
+        self._saw_pipe_file = False
+        self._saw_pipe_msg = False
+        self._closing_announced = False
+        try:
+            stat = self.log_path.stat()
+            self._initial = (stat.st_ino, stat.st_size)
+        except OSError:
+            self._initial = None
+        self._active_ino = None
+        self._offset = 0
+        self._carry = b''
+        self._stop = threading.Event()
+        self._thread = None
+
+    def poll_once(self):
+        try:
+            stat = self.log_path.stat()
+        except OSError:
+            return
+        if self._active_ino is None:
+            if self._initial is None:
+                self._active_ino = stat.st_ino
+                self._offset = 0
+            else:
+                init_ino, init_size = self._initial
+                if stat.st_ino != init_ino or stat.st_size < init_size:
+                    self._active_ino = stat.st_ino
+                    self._offset = 0
+                elif stat.st_size > init_size:
+                    self._active_ino = stat.st_ino
+                    self._offset = init_size
+                else:
+                    return
+        elif stat.st_ino != self._active_ino or stat.st_size < self._offset:
+            self._active_ino = stat.st_ino
+            self._offset = 0
+            self._carry = b''
+        if stat.st_size <= self._offset:
+            return
+        try:
+            with self.log_path.open('rb') as stream:
+                stream.seek(self._offset)
+                data = stream.read()
+        except OSError:
+            return
+        if not data:
+            return
+        self._offset += len(data)
+        window = self._carry + data
+        self._carry = window[-256:]
+        if not self.saw_close_request and any(marker in window for marker in CLOSE_REQUEST_MARKERS):
+            self.saw_close_request = True
+        if not self._closing_announced and (self.saw_close_request or b'Engine exit requested' in window):
+            self._closing_announced = True
+            self.on_closing()
+        if UNHANDLED_CRASH_MARKER in window:
+            self.saw_unhandled_crash = True
+        if NAMED_PIPE_FILE_MARKER in window:
+            self._saw_pipe_file = True
+        if NAMED_PIPE_MSG_MARKER in window:
+            self._saw_pipe_msg = True
+
+    def is_known_teardown_exit(self, code):
+        return (
+            code == 3
+            and self.saw_close_request
+            and self._saw_pipe_file
+            and self._saw_pipe_msg
+            and not self.saw_unhandled_crash
+        )
+
+    def start(self):
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+
+    def _run(self):
+        while not self._stop.wait(self.poll_interval):
+            self.poll_once()
+
+    def stop(self):
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=2)
+        self.poll_once()
 
 
 def apply_perf_profile(env, state, renderer, macos, profile):
@@ -183,20 +287,39 @@ def engine_settings_version(game):
     return '6.0'  # UEFN 43.00, also used when preparing without a game folder.
 
 
-def ensure_cef_gpu_disabled(config):
-    engine_ini = config / 'Engine.ini'
-    if engine_ini.is_file():
-        text = engine_ini.read_text(encoding='utf-8', errors='replace')
-        if 'r.CEFGPUAcceleration=' in text:
+def ensure_ini_defaults(ini_path, section, entries):
+    header = f'[{section}]'
+    if ini_path.is_file():
+        text = ini_path.read_text(encoding='utf-8', errors='replace')
+        missing = [f'{key}={value}' for key, value in entries if f'{key}=' not in text]
+        if not missing:
             return
-        if '[ConsoleVariables]' in text:
-            text = text.replace('[ConsoleVariables]', '[ConsoleVariables]\nr.CEFGPUAcceleration=0', 1)
+        block = '\n'.join(missing)
+        if header in text:
+            text = text.replace(header, f'{header}\n{block}', 1)
         else:
             sep = '' if (not text or text.endswith('\n')) else '\n'
-            text = f'{text}{sep}\n[ConsoleVariables]\nr.CEFGPUAcceleration=0\n'
-        engine_ini.write_text(text, encoding='utf-8')
+            text = f'{text}{sep}\n{header}\n{block}\n'
+        ini_path.write_text(text, encoding='utf-8')
     else:
-        engine_ini.write_text('[ConsoleVariables]\nr.CEFGPUAcceleration=0\n', encoding='utf-8')
+        block = '\n'.join(f'{key}={value}' for key, value in entries)
+        ini_path.write_text(f'{header}\n{block}\n', encoding='utf-8')
+
+
+def ensure_editor_runtime_defaults(config):
+    ensure_ini_defaults(
+        config / 'Engine.ini',
+        'ConsoleVariables',
+        (
+            ('r.CEFGPUAcceleration', '0'),
+            ('HomeScreen.EnableHomeScreen', '0'),
+        ),
+    )
+    ensure_ini_defaults(
+        config / 'EditorPerProjectUserSettings.ini',
+        '/Script/ValkyrieEditor.ValkyrieEditorConfig',
+        (('bOnlyShowUnseenNewsOnStartup', 'True'),),
+    )
 
 
 def install_editor_defaults(prefix, local_app_data, game):
@@ -209,7 +332,7 @@ def install_editor_defaults(prefix, local_app_data, game):
         require(config.is_relative_to(prefix), 'Editor settings point outside the Wine prefix')
         if config.is_dir():
             if profile == 'UnrealEditorFortnite':
-                ensure_cef_gpu_disabled(config)
+                ensure_editor_runtime_defaults(config)
             continue
         config.parent.mkdir(parents=True, exist_ok=True)
         # Publish the whole directory at once so a failed copy can be retried.
@@ -218,7 +341,7 @@ def install_editor_defaults(prefix, local_app_data, game):
             shutil.copytree(EDITOR_DEFAULTS / profile, staged)
             staged.rename(config)
         if profile == 'UnrealEditorFortnite':
-            ensure_cef_gpu_disabled(config)
+            ensure_editor_runtime_defaults(config)
         print(f'Installed bundled {profile} settings.', flush=True)
 
 
@@ -386,6 +509,8 @@ def main():
         def _handle_sigterm(_signum, _frame):
             raise SystemExit(143)
         signal.signal(signal.SIGTERM, _handle_sigterm)
+        editor_launched = False
+        editor_exit_code = None
         try:
             fresh_prefix = not (prefix / 'system.reg').exists()
             if fresh_prefix:
@@ -462,24 +587,45 @@ def main():
                                    f'Applied from --perf-profile {args.perf_profile}.', 'performance')
             decisions.emit('milestone', 'Editor process starting')
             print(f'Launching UEFN with {graphics}. Log: {log}', flush=True)
-            with log.open('xb') as output:
-                code = subprocess.run([wine, editor, *target, *arguments], env=env, cwd=(link / EDITOR).parent,
-                                      stdout=output, stderr=subprocess.STDOUT).returncode
+            monitor = EditorShutdownMonitor(
+                local_app_data / EDITOR_LOG_RELATIVE,
+                on_closing=lambda: print('Closing UEFN… waiting for the editor to finish shutting down.', flush=True),
+            )
+            monitor.start()
+            editor_launched = True
+            try:
+                with log.open('xb') as output:
+                    code = subprocess.run([wine, editor, *target, *arguments], env=env, cwd=(link / EDITOR).parent,
+                                          stdout=output, stderr=subprocess.STDOUT).returncode
+            finally:
+                monitor.stop()
+            if monitor.is_known_teardown_exit(code):
+                decisions.emit('milestone', 'Ignored known Wine named-pipe shutdown error (raw exit code 3)')
+                code = 0
+            editor_exit_code = code
             decisions.finish(code)
             return code
         finally:
             signal.signal(signal.SIGTERM, prev_sigterm)
-            for flag in ('-k', '-w'):
+            if editor_launched:
+                print('Stopping Wine background processes…', flush=True)
+            escalate = False
+            for flag, timeout in (('-k', 5), ('-w', 5)):
                 try:
                     subprocess.run([server, flag], env=env, cwd=state,
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15)
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout)
                 except (OSError, subprocess.TimeoutExpired):
-                    if flag == '-k':
-                        try:
-                            subprocess.run([server, '-k9'], env=env, cwd=state,
-                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
-                        except (OSError, subprocess.TimeoutExpired):
-                            pass
+                    escalate = True
+                    break
+            if escalate:
+                for flag in ('-k9', '-w'):
+                    try:
+                        subprocess.run([server, flag], env=env, cwd=state,
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+                    except (OSError, subprocess.TimeoutExpired):
+                        pass
+            if editor_launched and editor_exit_code == 0:
+                print('UEFN closed.', flush=True)
 
 
 if __name__ == '__main__':

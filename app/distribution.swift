@@ -38,8 +38,17 @@ final class DistributionController: NSObject, NSApplicationDelegate, NSWindowDel
         defer: false
     )
     private let status = NSTextField(wrappingLabelWithString: "")
+    private let spinner: NSProgressIndicator = {
+        let indicator = NSProgressIndicator()
+        indicator.style = .spinning
+        indicator.controlSize = .small
+        indicator.isDisplayedWhenStopped = false
+        return indicator
+    }()
     private let log = NSTextView.scrollableTextView()
     private var process: Process?
+    private var activeOperation: String?
+    private var activeStatus: String?
     private var signInSheet: NSAlert?
     private var existing: String?
     private var installingLauncherUpdate = false
@@ -115,7 +124,11 @@ final class DistributionController: NSObject, NSApplicationDelegate, NSWindowDel
         text?.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
         log.hasVerticalScroller = true
 
-        var layoutViews: [NSView] = [status, rendererRow, actions, more]
+        let statusRow = NSStackView(views: [spinner, status])
+        statusRow.alignment = .centerY
+        statusRow.spacing = 8
+
+        var layoutViews: [NSView] = [statusRow, rendererRow, actions, more]
         #if SPARKLE_UPDATES
         updateLauncher.toolTip = "Download an available launcher update and reopen the app."
         layoutViews.append(NSStackView(views: [updateLauncher]))
@@ -134,7 +147,7 @@ final class DistributionController: NSObject, NSApplicationDelegate, NSWindowDel
             layout.topAnchor.constraint(equalTo: content.topAnchor, constant: 18),
             layout.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -18),
             log.widthAnchor.constraint(equalTo: layout.widthAnchor),
-            status.widthAnchor.constraint(equalTo: layout.widthAnchor),
+            statusRow.widthAnchor.constraint(equalTo: layout.widthAnchor),
         ])
         refresh()
         window.center()
@@ -183,7 +196,16 @@ final class DistributionController: NSObject, NSApplicationDelegate, NSWindowDel
         choose.isEnabled = idle
         renderer.isEnabled = idle
         repair.isEnabled = idle && existing == nil && FileManager.default.fileExists(atPath: managed.path)
-        if pending {
+        if idle {
+            spinner.stopAnimation(nil)
+        } else {
+            spinner.startAnimation(nil)
+        }
+        if let activeStatus, !idle {
+            status.stringValue = activeStatus
+        } else if installingLauncherUpdate {
+            status.stringValue = "Updating launcher…"
+        } else if pending {
             status.stringValue = "Download incomplete"
         } else if let existing {
             status.stringValue = "Folder: \((existing as NSString).lastPathComponent)"
@@ -207,9 +229,29 @@ final class DistributionController: NSObject, NSApplicationDelegate, NSWindowDel
         text.scrollToEndOfDocument(nil)
     }
 
+    private func updateStatus(from message: String) {
+        guard activeOperation == "launch" else { return }
+        if message.contains("Closing UEFN") || message.contains("Stopping Wine background processes") {
+            activeStatus = "Closing UEFN…"
+            status.stringValue = "Closing UEFN…"
+        } else if message.contains("Launching UEFN with ") {
+            activeStatus = "UEFN is running…"
+            status.stringValue = "UEFN is running…"
+        }
+    }
+
     @discardableResult
     private func run(_ arguments: [String], input: Pipe? = nil) -> Bool {
         guard process == nil, !installingLauncherUpdate, let resources = Bundle.main.resourceURL else { return false }
+        let operation = arguments.first
+        let initialStatus: String
+        switch operation {
+        case "launch": initialStatus = "Launching UEFN…"
+        case "sign-in": initialStatus = "Signing in to Epic…"
+        case "install": initialStatus = "Installing or updating Fortnite + UEFN…"
+        case "repair": initialStatus = "Repairing Fortnite + UEFN…"
+        default: initialStatus = "Working…"
+        }
         let task = Process()
         let output = Pipe()
         task.executableURL = resources.appendingPathComponent("Tool/uefn-tool")
@@ -223,7 +265,10 @@ final class DistributionController: NSObject, NSApplicationDelegate, NSWindowDel
                 handle.readabilityHandler = nil
             } else {
                 let message = String(decoding: data, as: UTF8.self)
-                DispatchQueue.main.async { self?.append(message) }
+                DispatchQueue.main.async {
+                    self?.append(message)
+                    self?.updateStatus(from: message)
+                }
             }
         }
         task.terminationHandler = { [weak self] task in
@@ -234,6 +279,8 @@ final class DistributionController: NSObject, NSApplicationDelegate, NSWindowDel
                     self.window.endSheet(sheet.window, returnCode: .cancel)
                 }
                 self.process = nil
+                self.activeOperation = nil
+                self.activeStatus = nil
                 self.refresh()
                 if result != 0 { self.append("\nOperation ended with status \(result).\n") }
                 #if SPARKLE_UPDATES
@@ -246,6 +293,8 @@ final class DistributionController: NSObject, NSApplicationDelegate, NSWindowDel
         do {
             try task.run()
             process = task
+            activeOperation = operation
+            activeStatus = initialStatus
             refresh()
             return true
         } catch {
