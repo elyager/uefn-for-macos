@@ -139,6 +139,12 @@ class LauncherRendererTests(unittest.TestCase):
                     self.assertEqual(env.get('FEX_DISABLEL2CACHE') == '1', expect_tso_zero)
                     self.assertEqual(env.get('WINE_4K_PAGES') == '0', expect_4k_zero)
 
+    def test_default_perf_profile_keeps_tso_enabled(self):
+        self.assertEqual(launcher.DEFAULT_PERF_PROFILE, 'fast')
+        env = {}
+        launcher.apply_perf_profile(env, Path('/tmp'), 'd3d11', 27, launcher.DEFAULT_PERF_PROFILE)
+        self.assertNotEqual(env.get('FEX_TSOENABLED'), '0')
+
     def test_cached_local_app_data_and_runtime_fingerprint_skip_redundant_checks(self):
         with tempfile.TemporaryDirectory() as work:
             state = Path(work).resolve()

@@ -34,7 +34,7 @@ EDITOR = Path('FortniteGame/Binaries/Win64') / EDITOR_NAME
 GAME_LINK = Path('drive_c/Program Files/Epic Games/Fortnite')
 DEFAULT_RENDERER = 'd3d12'
 DEFAULT_DIRECTORY_POLL_MS = 500
-DEFAULT_PERF_PROFILE = 'aggressive'
+DEFAULT_PERF_PROFILE = 'fast'
 PERF_PROFILES = ('legacy', 'fast', 'aggressive')
 RENDERER_FLAGS = {'d3d12': ('-d3d12',), 'd3d11': ('-dx11', '-sm5')}
 EDITOR_FLAGS = ('-r.RayTracing=0', '-nohighdpi', '-nocefaccelpaint', '--disable-stack-profiler')
