@@ -62,13 +62,8 @@ final class DistributionController: NSObject, NSApplicationDelegate, NSWindowDel
     private var selectedRenderer: String {
         renderer.selectedItem?.representedObject as? String ?? "d3d12"
     }
-    private lazy var reduceWatcherCPU = NSButton(
-        checkboxWithTitle: "Lower file watcher CPU (experimental)",
-        target: self, action: #selector(changeWatcherMode)
-    )
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        UserDefaults.standard.register(defaults: ["ReduceWatcherCPU": true])
         existing = UserDefaults.standard.string(forKey: "ExistingFortniteFolder")
         window.title = "UEFN for Apple Silicon"
         window.minSize = NSSize(width: 580, height: 360)
@@ -119,15 +114,14 @@ final class DistributionController: NSObject, NSApplicationDelegate, NSWindowDel
         text?.isEditable = false
         text?.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
         log.hasVerticalScroller = true
-        reduceWatcherCPU.state = UserDefaults.standard.bool(forKey: "ReduceWatcherCPU") ? .on : .off
-        reduceWatcherCPU.toolTip = "Checks every 0.5 seconds and may miss short-lived files. Applies on next launch."
 
-        let options = NSStackView(views: [reduceWatcherCPU])
+        var layoutViews: [NSView] = [status, rendererRow, actions, more]
         #if SPARKLE_UPDATES
-        options.addArrangedSubview(updateLauncher)
         updateLauncher.toolTip = "Download an available launcher update and reopen the app."
+        layoutViews.append(NSStackView(views: [updateLauncher]))
         #endif
-        let layout = NSStackView(views: [status, rendererRow, actions, more, options, log])
+        layoutViews.append(log)
+        let layout = NSStackView(views: layoutViews)
         layout.orientation = .vertical
         layout.alignment = .leading
         layout.spacing = 12
@@ -188,7 +182,6 @@ final class DistributionController: NSObject, NSApplicationDelegate, NSWindowDel
         launch.isEnabled = idle && !pending && (build != nil || existing != nil)
         choose.isEnabled = idle
         renderer.isEnabled = idle
-        reduceWatcherCPU.isEnabled = idle
         repair.isEnabled = idle && existing == nil && FileManager.default.fileExists(atPath: managed.path)
         if pending {
             status.stringValue = "Download incomplete"
@@ -314,16 +307,11 @@ final class DistributionController: NSObject, NSApplicationDelegate, NSWindowDel
     }
 
     @objc private func launchEditor() {
-        run(["launch", "--renderer", selectedRenderer, "--directory-poll-ms", reduceWatcherCPU.state == .on ? "500" : "50"]
-            + (existing.map { [$0] } ?? []))
+        run(["launch", "--renderer", selectedRenderer] + (existing.map { [$0] } ?? []))
     }
 
     @objc private func changeRenderer() {
         UserDefaults.standard.set(selectedRenderer, forKey: "EditorRenderer")
-    }
-
-    @objc private func changeWatcherMode() {
-        UserDefaults.standard.set(reduceWatcherCPU.state == .on, forKey: "ReduceWatcherCPU")
     }
 
     @objc private func repairContent() {

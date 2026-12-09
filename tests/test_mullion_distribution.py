@@ -37,17 +37,16 @@ class DistributionWatcherTests(unittest.TestCase):
 
     def test_launch_options_and_existing_folder_reach_launcher(self):
         with tempfile.TemporaryDirectory() as work:
-            for arguments, polling, renderer in (
-                ([], '500', 'd3d12'),
-                (['--renderer', 'd3d11'], '500', 'd3d11'),
-                (['--renderer', 'd3d11', '--directory-poll-ms', '50'], '50', 'd3d11'),
+            for arguments, renderer in (
+                ([], 'd3d12'),
+                (['--renderer', 'd3d11'], 'd3d11'),
             ):
                 with self.subTest(arguments=arguments), \
                         patch.object(distribution, 'STATE', Path(work)), \
                         patch.object(sys, 'argv', ['uefn-tool', 'launch', *arguments, '/game files']), \
                         patch.object(launcher, 'main', side_effect=lambda: list(sys.argv)):
                     received = distribution.main()
-                    self.assertEqual(received[-2:], ['--directory-poll-ms', polling])
+                    self.assertNotIn('--directory-poll-ms', received)
                     self.assertEqual(received[received.index('--renderer') + 1], renderer)
                     self.assertEqual(received[received.index('--game') + 1], '/game files')
 
@@ -55,7 +54,7 @@ class DistributionWatcherTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as work, \
                 patch.object(distribution, 'STATE', Path(work)), \
                 patch.object(distribution, 'READY', Path(work) / 'missing-ready'), \
-                patch.object(sys, 'argv', ['uefn-tool', 'launch', '--directory-poll-ms', '500']), \
+                patch.object(sys, 'argv', ['uefn-tool', 'launch']), \
                 patch.object(launcher, 'main') as main:
             with self.assertRaisesRegex(RuntimeError, 'Install Fortnite'):
                 distribution.main()

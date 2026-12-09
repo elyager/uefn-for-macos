@@ -39,12 +39,6 @@ Replacing the app in Applications keeps the existing profile and your
 saved changes. The launcher uses ARM64 Wine and FEX with Mullion. Each renderer
 keeps its own shader cache so switching preserves the cached shaders.
 
-Lower file watcher CPU (experimental) is on by default. Wine checks for file
-changes every 500 ms to reduce background CPU. The watcher can miss files
-created and deleted between polls. A longer test also hit a rename-notification
-timeout. For faster file detection, clear the checkbox and relaunch UEFN to
-check every 50 ms.
-
 Show Data Folder opens the app's local data and launch logs. Keep your own
 copy of any test projects. Installation, Epic updates, editor behavior, and
 local Fortnite play are separate parts of the test.

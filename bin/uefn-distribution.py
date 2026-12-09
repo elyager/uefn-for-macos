@@ -280,16 +280,12 @@ def main():
         parser = argparse.ArgumentParser()
         parser.add_argument('game', type=Path, nargs='?')
         parser.add_argument('--renderer', choices=launcher.RENDERER_FLAGS, default=launcher.DEFAULT_RENDERER)
-        parser.add_argument('--directory-poll-ms', type=int, choices=(50, 500),
-                            default=launcher.DEFAULT_DIRECTORY_POLL_MS,
-                            help='Directory polling interval in ms (default %(default)s).')
         options = parser.parse_args(arguments)
         game = options.game or GAME
         require(options.game is not None or READY.is_file(),
                 'Click Install Fortnite + UEFN first, or choose existing files.')
         sys.argv = [sys.argv[0], '--state-dir', str(STATE), '--game', str(game),
-                    '--renderer', options.renderer,
-                    '--directory-poll-ms', str(options.directory_poll_ms)]
+                    '--renderer', options.renderer]
         return launcher.main()
     with exclusive_operation(STATE):
         if action == 'sign-in':

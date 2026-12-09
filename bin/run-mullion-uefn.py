@@ -429,8 +429,9 @@ def main():
                 decisions.decision('Metal shader target', 'Metal 3.2' if metal_32 else 'automatic',
                                    ['Metal 3.2', 'automatic'],
                                    f'macOS {macos}: Metal 3.2 below macOS {METAL_4_MACOS}; automatic otherwise.', 'graphics')
-                decisions.decision('Directory polling', str(args.directory_poll_ms) + ' ms', ['50 ms', '500 ms', '60000 ms'],
-                                   '500 ms is the default and can miss short-lived files.', 'performance')
+                if not selected_runtime_app:
+                    decisions.decision('Directory polling', str(args.directory_poll_ms) + ' ms', ['50 ms', '500 ms', '60000 ms'],
+                                       '500 ms is the default and can miss short-lived files.', 'performance')
                 decisions.decision('Performance profile', args.perf_profile, list(PERF_PROFILES),
                                    f'Applied from --perf-profile {args.perf_profile}.', 'performance')
             decisions.emit('milestone', 'Editor process starting')

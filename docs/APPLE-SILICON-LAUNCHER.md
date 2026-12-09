@@ -71,9 +71,8 @@ Persistent create, edit, rename, delete, burst changes and atomic saves passed
 the short test. One longer run timed out waiting three seconds for a rename
 notification.
 
-For faster file detection, relaunch with `--directory-poll-ms 50` or clear
-**Lower file watcher CPU (experimental)** in the Mac app before launching UEFN.
-The app remembers your selection. The launcher checks both wineserver loader
+For faster file detection on the stock Wine 6.0 runtime, relaunch with
+`--directory-poll-ms 50`. The launcher checks both wineserver loader
 paths, patches the pinned ARM64 Wine 6.0 code, verifies each replacement
 signature, and rejects unknown runtime versions. `--check` verifies the
 requested interval. Include `--directory-poll-ms 50` if you prepared the
