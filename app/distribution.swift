@@ -1567,6 +1567,7 @@ final class DistributionController: NSObject, NSApplicationDelegate, NSWindowDel
         ("Auto (60 AC / 30 Batt)", "auto"),
         ("Performance (60 FPS)", "performance"),
         ("Battery Saver (30 FPS)", "battery"),
+        ("Lite (Low GPU, Active BG)", "lite"),
     ]
 
     private let state = FileManager.default.homeDirectoryForCurrentUser
@@ -2292,6 +2293,7 @@ final class DistributionController: NSObject, NSApplicationDelegate, NSWindowDel
             row("RELEASE ..... v\(KeygenTheme.appVersion) • ARM64 NATIVE", KeygenTheme.cyan),
             row("RENDERER .... \(rendererTitle)", KeygenTheme.sageBright),
             row("POWER ....... \(powerTitle)", KeygenTheme.sageBright),
+            row("MCP ......... 127.0.0.1:8000", KeygenTheme.sageBright),
             row("MUSIC ....... 4-CH 8-BIT SYNTH [CMD+M]", KeygenTheme.sageBright),
             [("▀▀" + String(repeating: "▄", count: width - 4) + "▀▀\n", gold)],
         ]

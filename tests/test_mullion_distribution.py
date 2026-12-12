@@ -42,6 +42,7 @@ class DistributionWatcherTests(unittest.TestCase):
                 ([], 'd3d12', 'auto'),
                 (['--renderer', 'd3d11'], 'd3d11', 'auto'),
                 (['--renderer', 'd3d11', '--power-mode', 'battery'], 'd3d11', 'battery'),
+                (['--power-mode', 'lite'], 'd3d12', 'lite'),
             ):
                 with self.subTest(arguments=arguments), \
                         patch.object(distribution, 'STATE', Path(work)), \
@@ -96,7 +97,10 @@ class LauncherRendererTests(unittest.TestCase):
                     prepare.assert_called_once_with(state, None, False, polling)
                     launched = run.call_args_list[0]
                     self.assertIn('-PixelStreamingEncoderCodec=VP8', launcher.EDITOR_FLAGS)
-                    self.assertEqual(launched.args[0][2:], [*flags, *launcher.EDITOR_FLAGS])
+                    self.assertEqual(
+                        launched.args[0][2:],
+                        [*flags, *launcher.EDITOR_FLAGS, f'-ModelContextProtocolPort={launcher.DEFAULT_MCP_PORT}'],
+                    )
                     self.assertEqual(launched.kwargs['env']['MULLION_SHADER_CACHE_PATH'], str(state / 'cache' / cache))
 
     def test_perf_profiles_and_runtime_app_override(self):
@@ -218,6 +222,73 @@ class LauncherRendererTests(unittest.TestCase):
                     else:
                         self.assertNotIn(expected_exec, cmd)
                         self.assertEqual(env.get('WINE_THREAD_QOS'), '2')
+
+    def test_lite_power_mode_uses_low_gpu_active_bg_and_mcp_port_override(self):
+        with tempfile.TemporaryDirectory() as work:
+            state = Path(work).resolve()
+            game = state / 'Fortnite'
+            editor = game / launcher.EDITOR
+            editor.parent.mkdir(parents=True)
+            editor.touch()
+            prefix = state / 'prefix'
+            local_app_data = prefix / 'drive_c/users/tester/AppData/Local'
+            local_app_data.mkdir(parents=True)
+            (prefix / 'system.reg').touch()
+            custom_app = state / 'CustomWine.app'
+            for name in ('wine', 'wineserver'):
+                binary = custom_app / 'Contents/MacOS' / name
+                binary.parent.mkdir(parents=True, exist_ok=True)
+                binary.touch()
+            (state / 'launcher.json').write_text(json.dumps({
+                'game': str(game),
+                'runtime_app': str(custom_app),
+                'local_app_data': str(local_app_data),
+            }))
+
+            with patch.object(sys, 'argv', ['launcher', '--state-dir', work, '--power-mode', 'lite']), \
+                    patch.object(launcher, 'on_battery_power', return_value=True), \
+                    patch.object(launcher.platform, 'system', return_value='Darwin'), \
+                    patch.object(launcher.platform, 'machine', return_value='arm64'), \
+                    patch.object(launcher.platform, 'mac_ver', return_value=('27.2.1', (), '')), \
+                    patch.object(launcher, 'exclusive_operation', return_value=nullcontext()), \
+                    patch.object(launcher.subprocess, 'run', return_value=CompletedProcess([], 0)) as run:
+                self.assertEqual(launcher.main(), 0)
+                launched = run.call_args_list[0]
+                cmd = launched.args[0]
+                env = launched.kwargs['env']
+                expected_exec = f'-ExecCmds={", ".join(launcher.LITE_EXEC_CMDS)}'
+                self.assertIn(expected_exec, cmd)
+                self.assertIn('t.IdleWhenNotForeground 0', expected_exec)
+                self.assertIn('sg.ShadowQuality 0', expected_exec)
+                self.assertIn('r.ScreenPercentage 40', expected_exec)
+                self.assertIn(f'-ModelContextProtocolPort={launcher.DEFAULT_MCP_PORT}', cmd)
+                self.assertNotIn('WINE_THREAD_QOS', env)
+                engine_ini = (local_app_data / 'UnrealEditorFortnite/Saved/Config/WindowsEditor/Engine.ini').read_text()
+                editor_ini = (local_app_data / 'UnrealEditorFortnite/Saved/Config/WindowsEditor/Editor.ini').read_text()
+                settings_ini = (local_app_data / 'UnrealEngine/6.0/Saved/Config/WindowsEditor/EditorSettings.ini').read_text()
+                self.assertIn('t.IdleWhenNotForeground=0\n', engine_ini)
+                self.assertIn('t.IdleWhenNotForeground=0\n', editor_ini)
+                self.assertIn('bThrottleCPUWhenNotForeground=False\n', settings_ini)
+
+            # Switching back to performance restores background throttling and respects explicit MCP port
+            with patch.object(sys, 'argv', [
+                'launcher', '--state-dir', work, '--power-mode', 'performance',
+                '--extra-arg=-ModelContextProtocolPort=8123',
+            ]), \
+                    patch.object(launcher, 'on_battery_power', return_value=False), \
+                    patch.object(launcher.platform, 'system', return_value='Darwin'), \
+                    patch.object(launcher.platform, 'machine', return_value='arm64'), \
+                    patch.object(launcher.platform, 'mac_ver', return_value=('27.2.1', (), '')), \
+                    patch.object(launcher, 'exclusive_operation', return_value=nullcontext()), \
+                    patch.object(launcher.subprocess, 'run', return_value=CompletedProcess([], 0)) as run:
+                self.assertEqual(launcher.main(), 0)
+                cmd = run.call_args_list[0].args[0]
+                mcp_args = [arg for arg in cmd if arg.startswith('-ModelContextProtocolPort=')]
+                self.assertEqual(mcp_args, ['-ModelContextProtocolPort=8123'])
+                engine_ini = (local_app_data / 'UnrealEditorFortnite/Saved/Config/WindowsEditor/Engine.ini').read_text()
+                settings_ini = (local_app_data / 'UnrealEngine/6.0/Saved/Config/WindowsEditor/EditorSettings.ini').read_text()
+                self.assertIn('t.IdleWhenNotForeground=1\n', engine_ini)
+                self.assertIn('bThrottleCPUWhenNotForeground=True\n', settings_ini)
 
     def test_cached_local_app_data_and_runtime_fingerprint_skip_redundant_checks(self):
         with tempfile.TemporaryDirectory() as work:

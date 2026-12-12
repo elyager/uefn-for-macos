@@ -38,7 +38,8 @@ DEFAULT_DIRECTORY_POLL_MS = 500
 DEFAULT_PERF_PROFILE = 'fast'
 PERF_PROFILES = ('legacy', 'fast', 'aggressive')
 DEFAULT_POWER_MODE = 'auto'
-POWER_MODES = ('auto', 'performance', 'battery')
+POWER_MODES = ('auto', 'performance', 'battery', 'lite')
+DEFAULT_MCP_PORT = 8000
 BATTERY_SAVER_MAX_FPS = 30
 BATTERY_SAVER_EXEC_CMDS = (
     f't.MaxFPS {BATTERY_SAVER_MAX_FPS}',
@@ -53,6 +54,26 @@ BATTERY_SAVER_EXEC_CMDS = (
     'sg.PostProcessQuality 1',
     'sg.ShadingQuality 1',
     'r.ScreenPercentage 75',
+    'r.Shadow.Virtual.Enable 0',
+    'r.Lumen.DiffuseIndirect.Allow 0',
+)
+LITE_MAX_FPS = 30
+LITE_EXEC_CMDS = (
+    f't.MaxFPS {LITE_MAX_FPS}',
+    't.IdleWhenNotForeground 0',
+    'r.CEFGPUAcceleration 0',
+    'sg.ViewDistanceQuality 0',
+    'sg.ShadowQuality 0',
+    'sg.GlobalIlluminationQuality 0',
+    'sg.ReflectionQuality 0',
+    'sg.AntiAliasingQuality 0',
+    'sg.TextureQuality 0',
+    'sg.EffectsQuality 0',
+    'sg.PostProcessQuality 0',
+    'sg.ShadingQuality 0',
+    'sg.LandscapeQuality 0',
+    'r.ScreenPercentage 40',
+    'r.Editor.Viewport.ScreenPercentage 40',
     'r.Shadow.Virtual.Enable 0',
     'r.Lumen.DiffuseIndirect.Allow 0',
 )
@@ -188,7 +209,7 @@ def on_battery_power():
 def resolve_battery_saver(power_mode):
     if power_mode == 'battery':
         return True
-    if power_mode == 'performance':
+    if power_mode in ('performance', 'lite'):
         return False
     return on_battery_power()
 
@@ -349,6 +370,40 @@ def ensure_ini_defaults(ini_path, section, entries):
         ini_path.write_text(f'{header}\n{block}\n', encoding='utf-8')
 
 
+def set_ini_values(ini_path, section, entries):
+    header = f'[{section}]'
+    if not ini_path.is_file():
+        block = '\n'.join(f'{key}={value}' for key, value in entries)
+        ini_path.write_text(f'{header}\n{block}\n', encoding='utf-8')
+        return
+    text = ini_path.read_text(encoding='utf-8', errors='replace')
+    updates = dict(entries)
+    seen = set()
+    new_lines = []
+    for line in text.splitlines():
+        replaced = False
+        for key, value in updates.items():
+            if line.startswith(f'{key}='):
+                new_lines.append(f'{key}={value}')
+                seen.add(key)
+                replaced = True
+                break
+        if not replaced:
+            new_lines.append(line)
+    missing = [f'{key}={value}' for key, value in entries if key not in seen]
+    result = '\n'.join(new_lines)
+    if result and text.endswith('\n'):
+        result += '\n'
+    if missing:
+        block = '\n'.join(missing)
+        if header in result:
+            result = result.replace(header, f'{header}\n{block}', 1)
+        else:
+            sep = '' if (not result or result.endswith('\n')) else '\n'
+            result = f'{result}{sep}\n{header}\n{block}\n'
+    ini_path.write_text(result, encoding='utf-8')
+
+
 def ensure_editor_runtime_defaults(config):
     ensure_ini_defaults(
         config / 'Engine.ini',
@@ -380,7 +435,7 @@ def ensure_unreal_engine_defaults(config):
     )
 
 
-def install_editor_defaults(prefix, local_app_data, game):
+def install_editor_defaults(prefix, local_app_data, game, background_active=None):
     locations = (
         ('UnrealEditorFortnite', local_app_data / 'UnrealEditorFortnite'),
         ('UnrealEngine', local_app_data / 'UnrealEngine' / engine_settings_version(game)),
@@ -388,23 +443,30 @@ def install_editor_defaults(prefix, local_app_data, game):
     for profile, location in locations:
         config = (location / 'Saved/Config/WindowsEditor').resolve()
         require(config.is_relative_to(prefix), 'Editor settings point outside the Wine prefix')
-        if config.is_dir():
-            if profile == 'UnrealEditorFortnite':
-                ensure_editor_runtime_defaults(config)
-            elif profile == 'UnrealEngine':
-                ensure_unreal_engine_defaults(config)
-            continue
-        config.parent.mkdir(parents=True, exist_ok=True)
-        # Publish the whole directory at once so a failed copy can be retried.
-        with tempfile.TemporaryDirectory(dir=config.parent) as work:
-            staged = Path(work) / config.name
-            shutil.copytree(EDITOR_DEFAULTS / profile, staged)
-            staged.rename(config)
+        if not config.is_dir():
+            config.parent.mkdir(parents=True, exist_ok=True)
+            # Publish the whole directory at once so a failed copy can be retried.
+            with tempfile.TemporaryDirectory(dir=config.parent) as work:
+                staged = Path(work) / config.name
+                shutil.copytree(EDITOR_DEFAULTS / profile, staged)
+                staged.rename(config)
+            print(f'Installed bundled {profile} settings.', flush=True)
         if profile == 'UnrealEditorFortnite':
             ensure_editor_runtime_defaults(config)
+            if background_active is not None:
+                idle_value = '0' if background_active else '1'
+                set_ini_values(config / 'Engine.ini', 'ConsoleVariables', (('t.IdleWhenNotForeground', idle_value),))
+                if (config / 'Editor.ini').is_file():
+                    set_ini_values(config / 'Editor.ini', 'ConsoleVariables', (('t.IdleWhenNotForeground', idle_value),))
         elif profile == 'UnrealEngine':
             ensure_unreal_engine_defaults(config)
-        print(f'Installed bundled {profile} settings.', flush=True)
+            if background_active is not None:
+                throttle_value = 'False' if background_active else 'True'
+                set_ini_values(
+                    config / 'EditorSettings.ini',
+                    '/Script/UnrealEd.EditorPerformanceSettings',
+                    (('bThrottleCPUWhenNotForeground', throttle_value),),
+                )
 
 
 def main():
@@ -430,7 +492,7 @@ def main():
     parser.add_argument('--perf-profile', choices=PERF_PROFILES, default=DEFAULT_PERF_PROFILE,
                         help='Performance tuning profile for Apple Silicon (legacy, fast, aggressive; default %(default)s).')
     parser.add_argument('--power-mode', choices=POWER_MODES, default=DEFAULT_POWER_MODE,
-                        help='Power mode (auto enables 30 FPS + Medium viewport battery saver on battery; performance keeps 60 FPS; battery forces battery saver).')
+                        help='Power mode (auto enables 30 FPS + Medium viewport battery saver on battery; performance keeps 60 FPS; battery forces battery saver; lite uses Low GPU settings with active background).')
     parser.add_argument('--env', action='append', default=[], metavar='KEY=VALUE',
                         help='Extra environment override passed to Wine/FEX/Mullion (repeatable).')
     parser.add_argument('--extra-arg', action='append', default=[], metavar='ARG',
@@ -546,8 +608,11 @@ def main():
         wine_home.mkdir(parents=True, exist_ok=True)
         renderer = args.renderer.upper()
         renderer_flags = RENDERER_FLAGS[args.renderer]
+        lite_mode = args.power_mode == 'lite'
         battery_saver = resolve_battery_saver(args.power_mode)
-        arguments = (*renderer_flags, *EDITOR_FLAGS, *args.extra_arg)
+        has_mcp_port = any(arg.lower().startswith('-modelcontextprotocolport=') for arg in args.extra_arg)
+        mcp_flags = () if has_mcp_port else (f'-ModelContextProtocolPort={DEFAULT_MCP_PORT}',)
+        arguments = (*renderer_flags, *EDITOR_FLAGS, *mcp_flags, *args.extra_arg)
         exec_cmds = []
         env = {'PATH': '/usr/bin:/bin:/usr/sbin:/sbin', 'HOME': str(wine_home), 'TMPDIR': '/private/tmp',
                'WINEPREFIX': str(prefix), 'WINESERVER': server, 'WINEDEBUG': '-all'}
@@ -564,10 +629,18 @@ def main():
             cache.mkdir(parents=True, exist_ok=True)
             env.update(GRAPHICS_BACKEND='dxmt', DXMT_RUNTIME_DIR=str(app / 'lib/mullion'),
                        MULLION_SHADER_CACHE='1', MULLION_SHADER_CACHE_PATH=str(cache))
-            apply_perf_profile(env, state, args.renderer, macos, args.perf_profile, battery_saver=battery_saver)
+            apply_perf_profile(env, state, args.renderer, macos, args.perf_profile,
+                               battery_saver=battery_saver or lite_mode)
             metal = 'Metal 3.2' if metal_32 else 'automatic Metal version'
             graphics = f'{renderer}/Mullion ({metal})'
-        if battery_saver:
+        if lite_mode:
+            exec_cmds.extend(LITE_EXEC_CMDS)
+            print(
+                f'Lite mode active: {LITE_MAX_FPS} FPS cap, Low viewport scalability '
+                '(40% resolution, Lumen/VSM off), active background (no idle throttle), automatic CPU QoS.',
+                flush=True,
+            )
+        elif battery_saver:
             exec_cmds.extend(BATTERY_SAVER_EXEC_CMDS)
             print(
                 f'Battery saver active: {BATTERY_SAVER_MAX_FPS} FPS cap, Medium viewport scalability '
@@ -611,7 +684,8 @@ def main():
                 windows = PureWindowsPath(local)
                 require(windows.drive.lower() == 'c:' and len(windows.parts) > 1, 'Wine did not resolve LocalAppData')
                 local_app_data = prefix / 'drive_c' / Path(*windows.parts[1:])
-            install_editor_defaults(prefix, local_app_data, game)
+            install_editor_defaults(prefix, local_app_data, game,
+                                    background_active=None if args.prepare_only else lite_mode)
             if game is not None or verified_fp is not None:
                 settings = dict(stored_prefs)
                 if game is not None:
@@ -660,8 +734,9 @@ def main():
                                        '500 ms is the default and can miss short-lived files.', 'performance')
                 decisions.decision('Performance profile', args.perf_profile, list(PERF_PROFILES),
                                    f'Applied from --perf-profile {args.perf_profile}.', 'performance')
-            decisions.decision('Power mode', 'battery-saver' if battery_saver else 'performance',
-                               ['performance', 'battery-saver'],
+            resolved_power_mode = 'lite' if lite_mode else ('battery-saver' if battery_saver else 'performance')
+            decisions.decision('Power mode', resolved_power_mode,
+                               ['performance', 'battery-saver', 'lite'],
                                f'Resolved from --power-mode {args.power_mode}.', 'performance')
             decisions.emit('milestone', 'Editor process starting')
             print(f'Launching UEFN with {graphics}. Log: {log}', flush=True)
