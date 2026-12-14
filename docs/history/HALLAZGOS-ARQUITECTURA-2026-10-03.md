@@ -16,7 +16,7 @@ Este documento resume la conversación sobre las dos rutas conservadas. Se consu
 
 Ambas rutas se ejecutan en hardware Apple Silicon. La experimental elimina Rosetta, pero no convierte UEFN en una aplicación ARM64 nativa: FEX sigue traduciendo su código x64. CPU, APIs Windows y gráficos son problemas separados.
 
-La selección vigente conserva UEFN 42.10 y D3D12 en ambas rutas. La experimental requiere macOS 27 o posterior. Véanse [README](../README.md) y [registro de consolidación](LIMPIEZA-2026-10-03.md).
+La selección vigente conserva UEFN 42.10 y D3D12 en ambas rutas. La experimental requiere macOS 27 o posterior. Véanse [README](../../README.md) y [registro de consolidación](LIMPIEZA-2026-10-03.md).
 
 ## 2. FEX frente a Rosetta
 

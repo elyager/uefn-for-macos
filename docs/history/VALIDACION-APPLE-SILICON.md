@@ -13,7 +13,7 @@ El [registro del 8 de noviembre](AVANCE-APPLE-SILICON-2026-11-08.md) identifica 
 3. Un arranque lento es aceptable para esta primera verificación funcional. La optimización del arranque queda para después.
 4. El proyecto por defecto es `.runtime/projects/SmallTest-Recovered/SmallTest.uefnproject`. En los ensayos del 8 y 9 de noviembre el argumento no evitó Home. Confirmar la ruta en OpenProject antes de atribuir resultados a una copia concreta.
 
-La definición de editor utilizable está en [el glosario](../CONTEXT.md). La elección del runtime está en [la decisión de arquitectura](adr/0001-wine-arm64-fex-madeira.md).
+La definición de editor utilizable está en [el glosario](../../CONTEXT.md). La elección del runtime está en [la decisión de arquitectura](../adr/0001-wine-arm64-fex-madeira.md).
 
 ## Evidencia requerida
 

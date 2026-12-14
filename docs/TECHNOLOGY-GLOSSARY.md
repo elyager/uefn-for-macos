@@ -1,5 +1,7 @@
 # UEFN on macOS Technology Glossary
 
+> See [Docs Index](README.md) for current architecture, status, performance presets, and troubleshooting. Historical Oct–Nov 2026 research reports referenced below are archived under [`docs/history/`](history/README.md).
+
 Running the Windows build of UEFN on an Apple Silicon Mac requires three things. **FEX or Rosetta** handles CPU instructions. **Wine** provides Windows APIs. A **D3D12 provider** maps graphics work to Apple’s **Metal**, including translating GPU shader programs. An editor launch exercises all three layers at once.
 
 The likely spellings are **DXVK** (“DXBK”), **VKD3D-Proton** (“BKD3D Proton”), **MetalSharp** (“Metal Sharp”), **Direct3D** (“D three D”), and **ARM64EC** (“IRM64EC”). **DXBC** is another term you may have heard. DXVK is a graphics translation project. DXBC is a shader bytecode format.
@@ -14,7 +16,7 @@ The likely spellings are **DXVK** (“DXBK”), **VKD3D-Proton** (“BKD3D Proto
 | **Historical Vulkan research** | ARM64 Wine and FEX | D3D12 → VKD3D-Proton → Vulkan → MoltenVK → Metal | Small probes and portions of editor startup worked. The historical notes record shader, shared-resource and UI failures. |
 | **Historical wrapper and control** | Sikarugir wrapper, plus a separate CrossOver control, with Intel Wine on Rosetta | D3D12 → D3DMetal → Metal | The CrossOver control reached the project selector. Sikarugir hosted the separate Wine 10 vs. 11 comparison. |
 
-The Apple Silicon architecture decision requires D3D12 and excludes Rosetta and CrossOver from that execution path. Game files can be reused from a bottle while a different Wine runtime executes them. The loaded modules, prefix, UEFN build and selected renderer identify which result applies. [Architecture decision](adr/0001-wine-arm64-fex-madeira.md) · [Research status](ESTADO-DEL-PROYECTO.md) · [Standalone launcher](APPLE-SILICON-LAUNCHER.md) · [Manager routes](../README.md) · [Wine comparison](history/COMPARACION-WINE-10-11-2026-10-03.md)
+The Apple Silicon architecture decision requires D3D12 and excludes Rosetta and CrossOver from that execution path. Game files can be reused from a bottle while a different Wine runtime executes them. The loaded modules, prefix, UEFN build and selected renderer identify which result applies. [Current architecture](ARCHITECTURE.md) · [Historical ADR](adr/0001-wine-arm64-fex-madeira.md) · [Research archive](history/ESTADO-DEL-PROYECTO.md) · [Standalone launcher](APPLE-SILICON-LAUNCHER.md) · [Repository overview](../README.md) · [Wine comparison](history/COMPARACION-WINE-10-11-2026-10-03.md)
 
 ## 2. CPU architecture and Windows compatibility
 
@@ -53,7 +55,7 @@ The Apple Silicon architecture decision requires D3D12 and excludes Rosetta and 
 | **WineForge / VKMT-Wine** | WineForge contributed macOS Wine work to MetalSharp’s Intel build. VKMT-Wine is the older MetalSharp Wine project name found in the custom ARM64 research work. Legacy `VKMT_` settings can survive a backend change. |
 | **Box64 / QEMU / Hangover** | Alternatives investigated. Box64 translates x64 code on Arm, QEMU offers CPU emulation, and Hangover integrates Wine with translators including FEX. The architecture notes record no validated replacement for this Mac runtime. |
 
-[ARM64EC](https://learn.microsoft.com/en-us/windows/arm/arm64ec) · [ARM64X](https://learn.microsoft.com/en-us/windows/arm/arm64x-pe) · [Wine source](https://github.com/wine-mirror/wine) · [FEX upstream](https://github.com/FEX-Emu/FEX) · [Apple on Rosetta](https://support.apple.com/en-gb/guide/security/secebb113be1/web) · [FEX callback diagnosis](AVANCE-APPLE-SILICON-2026-10-04.md) · [Runtime alternatives](HALLAZGOS-ARQUITECTURA-2026-10-03.md)
+[ARM64EC](https://learn.microsoft.com/en-us/windows/arm/arm64ec) · [ARM64X](https://learn.microsoft.com/en-us/windows/arm/arm64x-pe) · [Wine source](https://github.com/wine-mirror/wine) · [FEX upstream](https://github.com/FEX-Emu/FEX) · [Apple on Rosetta](https://support.apple.com/en-gb/guide/security/secebb113be1/web) · [FEX callback diagnosis](history/AVANCE-APPLE-SILICON-2026-10-04.md) · [Runtime alternatives](history/HALLAZGOS-ARQUITECTURA-2026-10-03.md)
 
 ## 3. Graphics APIs and translation projects
 
@@ -79,7 +81,7 @@ The Apple Silicon architecture decision requires D3D12 and excludes Rosetta and 
 | **MetalFX / DLSS / XeSS** | Apple, NVIDIA and Intel graphics reconstruction or upscaling technology families. MetalSharp documents MetalFX integrations. An early Madeira trial logged XeSS being disabled after adapter-ID queries failed. |
 | **DXR / ray tracing** | DirectX Raytracing extends D3D12. The launchers use `-r.RayTracing=0` while retaining D3D12. Historical VKD3D trials used `nodxr` as well. |
 
-[Microsoft D3D12](https://learn.microsoft.com/en-us/windows/win32/direct3d12/direct3d-12-graphics) · [Apple Metal](https://developer.apple.com/metal/) · [VKD3D-Proton](https://github.com/HansKristian-Work/vkd3d-proton) · [DXVK](https://github.com/doitsujin/dxvk) · [MoltenVK](https://github.com/KhronosGroup/MoltenVK) · [Proton](https://github.com/ValveSoftware/Proton) · [DXMT](https://github.com/3Shain/dxmt) · [Madeira trial](MADEIRA-2026-10-03.md) · [Mullion](https://github.com/dttdrv/mullion) · [MetalSharp Wine 6.0](https://github.com/metalsharp/MetalSharp-Wine/releases/tag/v6.0) · [Apple GPTK](https://developer.apple.com/games/game-porting-toolkit)
+[Microsoft D3D12](https://learn.microsoft.com/en-us/windows/win32/direct3d12/direct3d-12-graphics) · [Apple Metal](https://developer.apple.com/metal/) · [VKD3D-Proton](https://github.com/HansKristian-Work/vkd3d-proton) · [DXVK](https://github.com/doitsujin/dxvk) · [MoltenVK](https://github.com/KhronosGroup/MoltenVK) · [Proton](https://github.com/ValveSoftware/Proton) · [DXMT](https://github.com/3Shain/dxmt) · [Madeira trial](history/MADEIRA-2026-10-03.md) · [Mullion](https://github.com/dttdrv/mullion) · [MetalSharp Wine 6.0](https://github.com/metalsharp/MetalSharp-Wine/releases/tag/v6.0) · [Apple GPTK](https://developer.apple.com/games/game-porting-toolkit)
 
 ## 4. Shaders, GPU memory and presentation
 
@@ -107,7 +109,7 @@ The Apple Silicon architecture decision requires D3D12 and excludes Rosetta and 
 | **LUID / HRESULT / `GetDeviceRemovedReason`** | A LUID can identify a graphics adapter locally. An HRESULT is an API result code. An early stub returned `E_NOTIMPL` for device status, which Unreal treated as a removed device. |
 | **Typed 64-bit atomics / compute derivatives** | Atomics update shared GPU data indivisibly. Derivatives measure how a value changes across neighboring shader invocations. Small probes exercised SM6.6 features relevant to Unreal’s renderer. |
 
-[Microsoft DXC](https://github.com/microsoft/DirectXShaderCompiler) · [SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross) · [Metal Shader Converter](https://developer.apple.com/metal/shader-converter/) · [Metal API Validation](https://developer.apple.com/documentation/xcode/validating-your-apps-metal-api-usage) · [Historical shader reconstruction](history/RECONSTRUCCION-UEFN-SM6-VKD3D.md) · [Madeira graphics tests](MADEIRA-2026-10-03.md) · [BC mip diagnosis](AVANCE-APPLE-SILICON-2026-11-08.md)
+[Microsoft DXC](https://github.com/microsoft/DirectXShaderCompiler) · [SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross) · [Metal Shader Converter](https://developer.apple.com/metal/shader-converter/) · [Metal API Validation](https://developer.apple.com/documentation/xcode/validating-your-apps-metal-api-usage) · [Historical shader reconstruction](history/RECONSTRUCCION-UEFN-SM6-VKD3D.md) · [Madeira graphics tests](history/MADEIRA-2026-10-03.md) · [BC mip diagnosis](history/AVANCE-APPLE-SILICON-2026-11-08.md)
 
 ## 5. Unreal Editor, project files and Epic services
 
@@ -134,7 +136,7 @@ The Apple Silicon architecture decision requires D3D12 and excludes Rosetta and 
 | **QUIC / UDP / Winsock** | QUIC is a secure transport built over UDP, the datagram protocol. Winsock is Windows’ sockets API. The project bundles a patched ARM64X `ws2_32.dll` so Lore can initialize its QUIC transport under the pinned Wine runtime. |
 | **ECN / IPv4 / IPv6 / `IPV6_V6ONLY`** | ECN marks congestion in packets. IPv4 and IPv6 are IP address families. `IPV6_V6ONLY` concerns whether a socket is restricted to IPv6. The patch accepts the family-appropriate ECN options without marking ECN and answers false when the IPv6-only query returns `WSAEINVAL` on an IPv4 UDP socket. |
 
-[Epic UEFN installation and platform requirements](https://dev.epicgames.com/documentation/fortnite/install-and-launch-fortnite-creative-and-unreal-editor-for-fortnite) · [UEFN viewport controls](https://dev.epicgames.com/documentation/en-us/fortnite/viewport-toolbar) · [Epic project edit evidence](ESTADO-DEL-PROYECTO.md) · [CEF and performance trials](AVANCE-APPLE-SILICON-2026-10-22.md) · [Install audit](AUDITORIA-2026-10-02.md) · [Lore Winsock patch and PS5 evidence](../scripts/runtime/lore-winsock/README.md) · [QUIC specification](https://www.rfc-editor.org/rfc/rfc9000.html)
+[Epic UEFN installation and platform requirements](https://dev.epicgames.com/documentation/fortnite/install-and-launch-fortnite-creative-and-unreal-editor-for-fortnite) · [UEFN viewport controls](https://dev.epicgames.com/documentation/en-us/fortnite/viewport-toolbar) · [Epic project edit evidence](history/ESTADO-DEL-PROYECTO.md) · [CEF and performance trials](history/AVANCE-APPLE-SILICON-2026-10-22.md) · [Install audit](history/AUDITORIA-2026-10-02.md) · [Lore Winsock patch and PS5 evidence](../scripts/runtime/lore-winsock/README.md) · [QUIC specification](https://www.rfc-editor.org/rfc/rfc9000.html)
 
 ## 6. Packaging, performance and verification
 
@@ -161,4 +163,4 @@ The Apple Silicon architecture decision requires D3D12 and excludes Rosetta and 
 | **Canary / smoke test / regression test** | A canary exercises a small representative behavior, a smoke test checks basic operation, and a regression test reproduces a known failure. The project has targeted tests for FEX callbacks, BC mips, watcher timing and launcher setup. |
 | **Functional validation / editor usable** | The repo’s criterion is a live editor flow that opens the target project, makes an edit, saves it and shows that the edit persisted after reopening. A passing shader probe, a rendered window and a written actor package each cover only part of that flow. |
 
-[Repository layout](PROJECT-STRUCTURE.md) · [Distribution launcher](../bin/run-mullion-uefn.py) · [DMG build](../bin/build-metalsharp-dmg.sh) · [Allocation fix](../scripts/runtime/wine_allocation_fix.py) · [Watcher fix](../scripts/runtime/wine_watcher_fix.py) · [FEX regression](../tests/fex_callback/README.md) · [BC mip regression](../tests/madeira_bc_mips/README.md) · [Editor validation](VALIDACION-APPLE-SILICON.md)
+[Current architecture](ARCHITECTURE.md) · [Historical structure](history/PROJECT-STRUCTURE.md) · [Distribution launcher](../bin/run-mullion-uefn.py) · [DMG build](../bin/build-metalsharp-dmg.sh) · [Allocation fix](../scripts/runtime/wine_allocation_fix.py) · [Watcher fix](../scripts/runtime/wine_watcher_fix.py) · [Editor validation](history/VALIDACION-APPLE-SILICON.md)

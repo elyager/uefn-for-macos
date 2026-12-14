@@ -33,7 +33,7 @@ El éxito histórico de QUIC/URC/PS5 corresponde a Rosetta antes de perder su in
 5. **Preferencias Low reversibles.** Se respaldaron los INI y el manifiesto antes del ensayo. La sección 4 distingue configuración escrita de efecto confirmado.
 6. **Candidato Madeira aislado.** Fuentes y adaptaciones recuperadas, baseline y cambio de logging construidos y probados sin reemplazar el DLL instalado.
 
-Los cambios de launcher y tests siguen en el árbol de trabajo. Al revisar esta sesión, `bin/package-rosetta.py` y `tests/test_package_rosetta.py` también están sin seguimiento; no dependa solo de HEAD para recuperar el trabajo local. La [guía principal](../README.md) conserva las instrucciones del paquete Rosetta, su limpieza de la copia de distribución y los límites de verificación en otro Mac.
+Los cambios de launcher y tests siguen en el árbol de trabajo. Al revisar esta sesión, `bin/package-rosetta.py` y `tests/test_package_rosetta.py` también están sin seguimiento; no dependa solo de HEAD para recuperar el trabajo local. La [guía principal](../../README.md) conserva las instrucciones del paquete Rosetta, su limpieza de la copia de distribución y los límites de verificación en otro Mac.
 
 ## 3. Ensayos y mediciones
 
