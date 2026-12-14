@@ -1,4 +1,4 @@
-from contextlib import nullcontext, redirect_stdout
+from contextlib import nullcontext, redirect_stderr, redirect_stdout
 import importlib.util
 import hashlib
 import io
@@ -7,6 +7,7 @@ from pathlib import Path
 from subprocess import CompletedProcess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import call, patch
 
@@ -24,6 +25,24 @@ def load(name, path):
 launcher = load('run_mullion_uefn', ROOT / 'bin/run-mullion-uefn.py')
 with patch.dict(sys.modules, {'run_mullion_uefn': launcher}):
     distribution = load('watcher_distribution', ROOT / 'bin/uefn-distribution.py')
+
+
+def _make_fake_popen(returncode=0, on_spawn=None):
+    calls = []
+
+    def _factory(cmd, **kwargs):
+        calls.append(SimpleNamespace(args=(cmd,), kwargs=kwargs))
+        code = on_spawn(cmd, **kwargs) if on_spawn else returncode
+        return SimpleNamespace(
+            returncode=code,
+            wait=lambda timeout=None: code,
+            poll=lambda: code,
+            terminate=lambda: None,
+            kill=lambda: None,
+        )
+
+    _factory.calls = calls
+    return _factory
 
 
 class DistributionWatcherTests(unittest.TestCase):
@@ -92,10 +111,11 @@ class LauncherRendererTests(unittest.TestCase):
                         patch.object(launcher, 'install_lore_winsock'), \
                         patch.object(launcher, 'install_editor_defaults'), \
                         patch.object(launcher.subprocess, 'check_output', return_value=r'C:\users\tester\AppData\Local'), \
-                        patch.object(launcher.subprocess, 'run', return_value=CompletedProcess([], 0)) as run:
+                        patch.object(launcher.subprocess, 'Popen', _make_fake_popen(0)) as popen, \
+                        patch.object(launcher.subprocess, 'run', return_value=CompletedProcess([], 0)):
                     self.assertEqual(launcher.main(), 0)
                     prepare.assert_called_once_with(state, None, False, polling)
-                    launched = run.call_args_list[0]
+                    launched = popen.calls[0]
                     self.assertIn('-PixelStreamingEncoderCodec=VP8', launcher.EDITOR_FLAGS)
                     self.assertEqual(
                         launched.args[0][2:],
@@ -138,11 +158,12 @@ class LauncherRendererTests(unittest.TestCase):
                         patch.object(launcher, 'install_lore_winsock') as winsock, \
                         patch.object(launcher, 'install_editor_defaults'), \
                         patch.object(launcher.subprocess, 'check_output', return_value=r'C:\users\tester\AppData\Local'), \
-                        patch.object(launcher.subprocess, 'run', return_value=CompletedProcess([], 0)) as run:
+                        patch.object(launcher.subprocess, 'Popen', _make_fake_popen(0)) as popen, \
+                        patch.object(launcher.subprocess, 'run', return_value=CompletedProcess([], 0)):
                     self.assertEqual(launcher.main(), 0)
                     prepare.assert_not_called()
                     winsock.assert_not_called()
-                    env = run.call_args_list[0].kwargs['env']
+                    env = popen.calls[0].kwargs['env']
                     self.assertEqual(env.get('FEX_TSOENABLED') == '0', expect_tso_zero)
                     self.assertEqual(env.get('FEX_DISABLEL2CACHE') == '1', expect_tso_zero)
                     self.assertEqual(env.get('WINE_4K_PAGES') == '0', expect_4k_zero)
@@ -205,9 +226,10 @@ class LauncherRendererTests(unittest.TestCase):
                         patch.object(launcher.platform, 'mac_ver', return_value=('27.2.1', (), '')), \
                         patch.object(launcher, 'exclusive_operation', return_value=nullcontext()), \
                         patch.object(launcher, 'install_editor_defaults'), \
-                        patch.object(launcher.subprocess, 'run', return_value=CompletedProcess([], 0)) as run:
+                        patch.object(launcher.subprocess, 'Popen', _make_fake_popen(0)) as popen, \
+                        patch.object(launcher.subprocess, 'run', return_value=CompletedProcess([], 0)):
                     self.assertEqual(launcher.main(), 0)
-                    launched = run.call_args_list[0]
+                    launched = popen.calls[0]
                     cmd = launched.args[0]
                     env = launched.kwargs['env']
                     expected_exec = f'-ExecCmds={", ".join(launcher.BATTERY_SAVER_EXEC_CMDS)}'
@@ -251,9 +273,10 @@ class LauncherRendererTests(unittest.TestCase):
                     patch.object(launcher.platform, 'machine', return_value='arm64'), \
                     patch.object(launcher.platform, 'mac_ver', return_value=('27.2.1', (), '')), \
                     patch.object(launcher, 'exclusive_operation', return_value=nullcontext()), \
-                    patch.object(launcher.subprocess, 'run', return_value=CompletedProcess([], 0)) as run:
+                    patch.object(launcher.subprocess, 'Popen', _make_fake_popen(0)) as popen, \
+                    patch.object(launcher.subprocess, 'run', return_value=CompletedProcess([], 0)):
                 self.assertEqual(launcher.main(), 0)
-                launched = run.call_args_list[0]
+                launched = popen.calls[0]
                 cmd = launched.args[0]
                 env = launched.kwargs['env']
                 expected_exec = f'-ExecCmds={", ".join(launcher.LITE_EXEC_CMDS)}'
@@ -280,9 +303,10 @@ class LauncherRendererTests(unittest.TestCase):
                     patch.object(launcher.platform, 'machine', return_value='arm64'), \
                     patch.object(launcher.platform, 'mac_ver', return_value=('27.2.1', (), '')), \
                     patch.object(launcher, 'exclusive_operation', return_value=nullcontext()), \
-                    patch.object(launcher.subprocess, 'run', return_value=CompletedProcess([], 0)) as run:
+                    patch.object(launcher.subprocess, 'Popen', _make_fake_popen(0)) as popen, \
+                    patch.object(launcher.subprocess, 'run', return_value=CompletedProcess([], 0)):
                 self.assertEqual(launcher.main(), 0)
-                cmd = run.call_args_list[0].args[0]
+                cmd = popen.calls[0].args[0]
                 mcp_args = [arg for arg in cmd if arg.startswith('-ModelContextProtocolPort=')]
                 self.assertEqual(mcp_args, ['-ModelContextProtocolPort=8123'])
                 engine_ini = (local_app_data / 'UnrealEditorFortnite/Saved/Config/WindowsEditor/Engine.ini').read_text()
@@ -348,6 +372,7 @@ class LauncherRendererTests(unittest.TestCase):
                     patch.object(launcher, 'exclusive_operation', return_value=nullcontext()), \
                     patch.object(launcher, 'install_editor_defaults'), \
                     patch.object(launcher.subprocess, 'check_output') as check_output, \
+                    patch.object(launcher.subprocess, 'Popen', _make_fake_popen(0)), \
                     patch.object(launcher.subprocess, 'run', return_value=CompletedProcess([], 0)):
                 self.assertEqual(launcher.main(), 0)
                 check_output.assert_not_called()
@@ -389,10 +414,11 @@ class LauncherRendererTests(unittest.TestCase):
                     patch.object(launcher, 'exclusive_operation', return_value=nullcontext()), \
                     patch.object(launcher, 'prepare_runtime') as prepare, \
                     patch.object(launcher, 'install_editor_defaults'), \
-                    patch.object(launcher.subprocess, 'run', return_value=CompletedProcess([], 0)) as run:
+                    patch.object(launcher.subprocess, 'Popen', _make_fake_popen(0)) as popen, \
+                    patch.object(launcher.subprocess, 'run', return_value=CompletedProcess([], 0)):
                 self.assertEqual(launcher.main(), 0)
                 prepare.assert_not_called()
-                self.assertEqual(run.call_args_list[0].args[0][0], str(v14_app / 'Contents/MacOS/wine'))
+                self.assertEqual(popen.calls[0].args[0][0], str(v14_app / 'Contents/MacOS/wine'))
                 self.assertEqual((sys32 / 'ws2_32.dll').read_bytes(), b'new-v14-ws2')
 
 
@@ -614,6 +640,7 @@ class EditorDefaultsTests(unittest.TestCase):
             self.assertIn('r.CEFGPUAcceleration=0\n', engine)
             self.assertIn('HomeScreen.EnableHomeScreen=0\n', engine)
             self.assertIn('t.IdleWhenNotForeground=1\n', engine)
+            self.assertIn('r.Lumen.HardwareRayTracing=0\n', engine)
             self.assertIn('[/Script/PixelStreaming2Settings.PixelStreaming2PluginSettings]\nCodec=VP8\n', engine)
             game_ini = (config / 'Game.ini').read_text()
             self.assertIn('[/Script/PixelStreaming2Settings.PixelStreaming2PluginSettings]\nCodec=VP8\n', game_ini)
@@ -756,15 +783,15 @@ class EditorShutdownTests(unittest.TestCase):
                 'local_app_data': str(local_app_data),
             }))
 
-            def fake_run(cmd, **_kwargs):
+            def fake_spawn(cmd, **_kwargs):
                 if cmd[0].endswith('/wine'):
                     editor_log.write_text(
                         'LogCore: Engine exit requested (reason: UUnrealEdEngine::CloseEditor())\n'
                         'LogWindows: Error: Fatal error: [File:Z:/UEVFS/Root/Engine/Source/Runtime/Core/Private/Windows/WindowsPlatformNamedPipe.cpp] [Line: 34]\n'
                         'FAILED (Disconnecting Named Pipe) with GetLastError() 0: Pipe listening.!\n'
                     )
-                    return CompletedProcess(cmd, 3)
-                return CompletedProcess(cmd, 0)
+                    return 3
+                return 0
 
             stdout = io.StringIO()
             with redirect_stdout(stdout), \
@@ -774,13 +801,115 @@ class EditorShutdownTests(unittest.TestCase):
                     patch.object(launcher.platform, 'mac_ver', return_value=('27.2.1', (), '')), \
                     patch.object(launcher, 'exclusive_operation', return_value=nullcontext()), \
                     patch.object(launcher, 'install_editor_defaults'), \
-                    patch.object(launcher.subprocess, 'run', side_effect=fake_run):
+                    patch.object(launcher.subprocess, 'Popen', _make_fake_popen(on_spawn=fake_spawn)), \
+                    patch.object(launcher.subprocess, 'run', return_value=CompletedProcess([], 0)):
                 self.assertEqual(launcher.main(), 0)
 
             output = stdout.getvalue()
             self.assertIn('Closing UEFN… waiting for the editor to finish shutting down.', output)
             self.assertIn('Stopping Wine background processes…', output)
             self.assertIn('UEFN closed.', output)
+
+    def test_signal_exit_normalizes_minus_15_to_143_and_writes_diagnosis(self):
+        with tempfile.TemporaryDirectory() as work:
+            state = Path(work).resolve()
+            game = state / 'Fortnite'
+            editor = game / launcher.EDITOR
+            editor.parent.mkdir(parents=True)
+            editor.touch()
+            prefix = state / 'prefix'
+            local_app_data = prefix / 'drive_c/users/tester/AppData/Local'
+            editor_log = local_app_data / launcher.EDITOR_LOG_RELATIVE
+            editor_log.parent.mkdir(parents=True)
+            (prefix / 'system.reg').touch()
+            custom_app = state / 'CustomWine.app'
+            for name in ('wine', 'wineserver'):
+                binary = custom_app / 'Contents/MacOS' / name
+                binary.parent.mkdir(parents=True, exist_ok=True)
+                binary.touch()
+            (state / 'launcher.json').write_text(json.dumps({
+                'game': str(game),
+                'runtime_app': str(custom_app),
+                'local_app_data': str(local_app_data),
+            }))
+
+            def fake_spawn(_cmd, **_kwargs):
+                editor_log.write_text(
+                    'LogRHI: RHI D3D12 with Feature Level SM6 is supported and will be used.\n'
+                    'Cmd: MAP LOAD FILE="../../../../../../Users/t/SmallTest/Content/NewMap.umap"\n'
+                    'LogPSOHitching: Encountered 200 PSO creation hitches so far (100 graphics, 100 compute). 0 of them were precached.\n'
+                    'LogD3D12RHI: Warning: GPU timeout: A payload (0x1) on the [0x2, 3D] queue has not completed after 5.0 seconds.\n'
+                )
+                return -15
+
+            stderr = io.StringIO()
+            with redirect_stdout(io.StringIO()), redirect_stderr(stderr), \
+                    patch.object(sys, 'argv', ['launcher', '--state-dir', work, '--d3d12-diag']), \
+                    patch.object(launcher.platform, 'system', return_value='Darwin'), \
+                    patch.object(launcher.platform, 'machine', return_value='arm64'), \
+                    patch.object(launcher.platform, 'mac_ver', return_value=('27.2.1', (), '')), \
+                    patch.object(launcher, 'exclusive_operation', return_value=nullcontext()), \
+                    patch.object(launcher, 'install_editor_defaults'), \
+                    patch.object(launcher.subprocess, 'Popen', _make_fake_popen(on_spawn=fake_spawn)) as popen, \
+                    patch.object(launcher.subprocess, 'run', return_value=CompletedProcess([], 0)):
+                code = launcher.main()
+
+            self.assertEqual(code, 143)
+            env = popen.calls[0].kwargs['env']
+            self.assertEqual(env['MULLION_D3D12_GPU_ERRORS'], '1')
+            self.assertEqual(env['MULLION_LOG_LEVEL'], 'info')
+            self.assertIn('SIGTERM', stderr.getvalue())
+            diag_files = list(state.glob('launch-*.diagnosis.json'))
+            self.assertEqual(len(diag_files), 1)
+            diag = json.loads(diag_files[0].read_text())
+            self.assertEqual(diag['raw_exit_code'], -15)
+            self.assertEqual(diag['normalized_exit_code'], 143)
+            self.assertEqual(diag['category'], 'terminated_signal')
+            decisions_file = diag_files[0].with_suffix('').with_suffix('.decisions.jsonl')
+            events = [json.loads(line) for line in decisions_file.read_text().splitlines()]
+            self.assertEqual(events[-1]['exit_code'], 143)
+
+    def test_shader_cache_validation_and_preflight_checks(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            cache = root / 'cache/mullion'
+            cache.mkdir(parents=True)
+            (cache / 'pipelines_400.metallib').write_bytes(b'')
+            (cache / 'stale.tmp').write_bytes(b'partial')
+            (cache / 'good.metallib').write_bytes(b'valid')
+
+            notes = launcher.validate_shader_cache(cache, reset=False)
+            self.assertTrue(notes)
+            self.assertFalse((cache / 'pipelines_400.metallib').exists())
+            self.assertFalse((cache / 'stale.tmp').exists())
+            self.assertTrue((cache / 'good.metallib').exists())
+
+            reset_notes = launcher.validate_shader_cache(cache, reset=True)
+            self.assertTrue(reset_notes)
+            self.assertFalse((cache / 'good.metallib').exists())
+
+            app = root / 'Wine.app/Contents'
+            mullion_win = app / 'lib/mullion/aarch64-windows'
+            mullion_win.mkdir(parents=True)
+            (mullion_win / 'd3d12.dll').touch()
+            with self.assertRaisesRegex(RuntimeError, 'Mullion graphics library missing'):
+                launcher.preflight_launch_checks(root, app, 'd3d12', False)
+            for dll in ('d3d12core.dll', 'dxgi.dll', 'winemetal.dll'):
+                (mullion_win / dll).touch()
+            with patch.object(launcher.shutil, 'disk_usage', return_value=SimpleNamespace(free=2 * 1024 ** 3)):
+                warnings = launcher.preflight_launch_checks(root, app, 'd3d12', False)
+            self.assertEqual(len(warnings), 1)
+            self.assertIn('Low free disk space', warnings[0])
+
+            stdout = io.StringIO()
+            (root / 'launch-1.log').write_text('err: Failed to write the pipeline archive /tmp/a.metallib\n')
+            with redirect_stdout(stdout), \
+                    patch.object(sys, 'argv', ['launcher', '--state-dir', str(root), '--diagnose-last']), \
+                    patch.object(launcher.platform, 'system', return_value='Darwin'), \
+                    patch.object(launcher.platform, 'machine', return_value='arm64'), \
+                    patch.object(launcher.platform, 'mac_ver', return_value=('27.2.1', (), '')):
+                self.assertEqual(launcher.main(), 0)
+            self.assertIn('UEFN Diagnostic', stdout.getvalue())
 
 
 if __name__ == '__main__':

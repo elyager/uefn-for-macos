@@ -15,6 +15,13 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.runtime.common import EDITOR_NAME, ROOT, UPDATE_PENDING, digest, exclusive_operation, require
+from scripts.runtime.crash_diagnostics import (
+    diagnose_exit,
+    format_diagnosis,
+    latest_state_logs,
+    normalize_exit_code,
+    write_diagnosis,
+)
 from scripts.runtime.epic_bottle import bottle_path, bottles, editor_installs, updater_shortcut
 from scripts.runtime.wine_allocation_fix import build, has_expected_patch
 from scripts.runtime.wine_watcher_fix import SERVER_PATHS, install as install_watchers, poll_interval
@@ -93,7 +100,13 @@ CLOSE_REQUEST_MARKERS = (
 )
 NAMED_PIPE_FILE_MARKER = b'WindowsPlatformNamedPipe.cpp'
 NAMED_PIPE_MSG_MARKER = b'Disconnecting Named Pipe'
-UNHANDLED_CRASH_MARKER = b'EngineUnhandledExceptionFilter'
+UNHANDLED_CRASH_MARKERS = (
+    b'EngineUnhandledExceptionFilter',
+    b'EXCEPTION_ACCESS_VIOLATION',
+    b'DXGI_ERROR_DEVICE_REMOVED',
+    b'DXGI_ERROR_DEVICE_HUNG',
+    b'GPU Crash',
+)
 
 
 class EditorShutdownMonitor:
@@ -160,7 +173,7 @@ class EditorShutdownMonitor:
         if not self._closing_announced and (self.saw_close_request or b'Engine exit requested' in window):
             self._closing_announced = True
             self.on_closing()
-        if UNHANDLED_CRASH_MARKER in window:
+        if any(marker in window for marker in UNHANDLED_CRASH_MARKERS):
             self.saw_unhandled_crash = True
         if NAMED_PIPE_FILE_MARKER in window:
             self._saw_pipe_file = True
@@ -194,16 +207,16 @@ class EditorShutdownMonitor:
 def on_battery_power():
     """Return True when macOS reports the Mac is currently running on battery power."""
     try:
-        proc = subprocess.Popen(
+        result = subprocess.run(
             ['/usr/bin/pmset', '-g', 'batt'],
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             text=True,
+            timeout=2,
         )
-        output, _ = proc.communicate(timeout=2)
     except (OSError, subprocess.SubprocessError):
         return False
-    return proc.returncode == 0 and 'Battery Power' in (output or '')
+    return result.returncode == 0 and 'Battery Power' in (getattr(result, 'stdout', None) or '')
 
 
 def resolve_battery_saver(power_mode):
@@ -435,6 +448,100 @@ def ensure_unreal_engine_defaults(config):
     )
 
 
+def validate_shader_cache(cache_dir, reset=False):
+    """Prepare the Mullion shader cache and remove truncated archives from aborted runs."""
+    notes = []
+    if reset and cache_dir.exists():
+        shutil.rmtree(cache_dir)
+        notes.append(f'Cleared Mullion shader cache: {cache_dir}')
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    require(os.access(cache_dir, os.W_OK), f'Shader cache directory is not writable: {cache_dir}')
+    cleaned = 0
+    for entry in cache_dir.iterdir():
+        if entry.is_symlink() or not entry.is_file():
+            continue
+        try:
+            if entry.suffix == '.tmp' or (entry.suffix == '.metallib' and entry.stat().st_size == 0):
+                entry.unlink()
+                cleaned += 1
+        except OSError:
+            pass
+    if cleaned:
+        notes.append(f'Removed {cleaned} truncated Mullion shader cache file(s) from {cache_dir}')
+    return notes
+
+
+def preflight_launch_checks(state, app, renderer, rosetta, *, min_free_gib=1.0, warn_free_gib=6.0):
+    """Run lightweight preflight checks before launching UEFN."""
+    warnings = []
+    free_bytes = shutil.disk_usage(state).free
+    free_gib = free_bytes / (1024 ** 3)
+    require(
+        free_gib >= min_free_gib,
+        f'Insufficient free disk space under {state}: {free_gib:.2f} GiB free (need at least {min_free_gib:.1f} GiB).',
+    )
+    if free_gib < warn_free_gib:
+        warnings.append(
+            f'Low free disk space ({free_gib:.2f} GiB under {state}); '
+            'at least 6.0 GiB is recommended for D3D12/SM6 shader caches and swap.'
+        )
+    if not rosetta:
+        mullion_dir = app / 'lib/mullion'
+        if mullion_dir.is_dir():
+            mullion_win = mullion_dir / 'aarch64-windows'
+            required_dlls = ['d3d12.dll', 'd3d12core.dll', 'dxgi.dll', 'winemetal.dll']
+            if renderer == 'd3d11':
+                required_dlls.append('d3d11.dll')
+            for dll_name in required_dlls:
+                require(
+                    (mullion_win / dll_name).is_file(),
+                    f'Mullion graphics library missing ({dll_name}) under {mullion_win}',
+                )
+    return warnings
+
+
+def _run_editor_process(command, *, env, cwd, log_path):
+    """Run the UEFN process via Popen with signal forwarding and clean termination."""
+    stopped_for = None
+    proc = None
+    prev_sigterm = signal.getsignal(signal.SIGTERM)
+    prev_sigint = signal.getsignal(signal.SIGINT)
+
+    def _forward_signal(signum, _frame):
+        nonlocal stopped_for
+        if stopped_for is None:
+            stopped_for = 'sigterm' if signum == signal.SIGTERM else 'sigint'
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.terminate()
+            except OSError:
+                pass
+
+    signal.signal(signal.SIGTERM, _forward_signal)
+    signal.signal(signal.SIGINT, _forward_signal)
+    try:
+        with log_path.open('xb') as output:
+            proc = subprocess.Popen(command, env=env, cwd=cwd, stdout=output, stderr=subprocess.STDOUT)
+            try:
+                returncode = proc.wait()
+            except (KeyboardInterrupt, SystemExit):
+                if stopped_for is None:
+                    stopped_for = 'interrupted'
+                if proc.poll() is None:
+                    try:
+                        proc.terminate()
+                        proc.wait(timeout=5)
+                    except (OSError, subprocess.TimeoutExpired):
+                        if proc.poll() is None:
+                            proc.kill()
+                            proc.wait()
+                returncode = proc.returncode
+    finally:
+        signal.signal(signal.SIGTERM, prev_sigterm)
+        signal.signal(signal.SIGINT, prev_sigint)
+    return returncode, stopped_for
+
+
 def install_editor_defaults(prefix, local_app_data, game, background_active=None):
     locations = (
         ('UnrealEditorFortnite', local_app_data / 'UnrealEditorFortnite'),
@@ -479,6 +586,8 @@ def main():
     mode.add_argument('--open-updater', action='store_true', help='Open Epic Games Launcher in the selected bottle')
     mode.add_argument('--prepare-only', action='store_true', help='Prepare the runtime and defaults without opening UEFN')
     mode.add_argument('--check', action='store_true', help='Verify the prepared runtime and game without launching UEFN')
+    mode.add_argument('--diagnose-last', action='store_true',
+                      help='Inspect the newest launch and UEFN crash logs in --state-dir without launching')
     parser.add_argument('--rosetta', action='store_true', help='Use MetalSharp x86_64 Wine and D3DMetal')
     parser.add_argument('--renderer', choices=RENDERER_FLAGS, default=DEFAULT_RENDERER,
                         help='Select DX12 / SM6 (default) or DX11 / SM5')
@@ -497,6 +606,10 @@ def main():
                         help='Extra environment override passed to Wine/FEX/Mullion (repeatable).')
     parser.add_argument('--extra-arg', action='append', default=[], metavar='ARG',
                         help='Extra argument appended to the UEFN editor command line (repeatable).')
+    parser.add_argument('--reset-shader-cache', action='store_true',
+                        help='Clear the Mullion shader cache for the selected renderer before launching.')
+    parser.add_argument('--d3d12-diag', action='store_true',
+                        help='Enable Mullion D3D12 GPU error and info logging for crash/map-load triage.')
     args = parser.parse_args()
     if args.game and (args.list_installs or args.open_updater):
         parser.error('--list-installs and --open-updater use bottles, not --game')
@@ -519,6 +632,30 @@ def main():
     lock_root = ROOT if (ROOT / 'bin/build-metalsharp-dmg.sh').exists() else state
     if args.rosetta:
         state = state / 'rosetta'
+    if args.diagnose_last:
+        launch_log, editor_log, crashes_dir = latest_state_logs(state)
+        if launch_log is None and editor_log is None:
+            print(f'No launch or editor logs found under {state}.')
+            return 0
+        raw_code = 3
+        decisions_file = launch_log.with_suffix('.decisions.jsonl') if launch_log else None
+        if decisions_file and decisions_file.is_file():
+            for line in decisions_file.read_text(encoding='utf-8', errors='replace').splitlines():
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue
+                if event.get('kind') == 'result' and isinstance(event.get('exit_code'), int):
+                    raw_code = event['exit_code']
+        diagnosis = diagnose_exit(
+            raw_code,
+            renderer=args.renderer,
+            launcher_log=launch_log,
+            editor_log=editor_log,
+            crashes_dir=crashes_dir,
+        )
+        print(format_diagnosis(diagnosis))
+        return 0
     prefs = state / 'launcher.json'
     stored_prefs = json.loads(prefs.read_text()) if prefs.exists() else {}
     saved = stored_prefs if not args.game and not args.bottle else {}
@@ -626,7 +763,8 @@ def main():
             if metal_32:
                 cache = cache / 'metal-3.2'
                 env['MULLION_CONFIG'] = 'mullion.shaderMetalVersion = 320'
-            cache.mkdir(parents=True, exist_ok=True)
+            for cache_note in validate_shader_cache(cache, reset=args.reset_shader_cache):
+                print(cache_note, flush=True)
             env.update(GRAPHICS_BACKEND='dxmt', DXMT_RUNTIME_DIR=str(app / 'lib/mullion'),
                        MULLION_SHADER_CACHE='1', MULLION_SHADER_CACHE_PATH=str(cache))
             apply_perf_profile(env, state, args.renderer, macos, args.perf_profile,
@@ -710,6 +848,8 @@ def main():
                 if not args.rosetta:
                     print(f'Mullion shader cache: {cache}')
                 return 0
+            for preflight_warning in preflight_launch_checks(state, app, args.renderer, args.rosetta):
+                print(f'Warning: {preflight_warning}', file=sys.stderr, flush=True)
             link = prefix / GAME_LINK
             link.parent.mkdir(parents=True, exist_ok=True)
             require(link.is_symlink() or not link.exists(), f'Expected a game link at {link}')
@@ -719,6 +859,11 @@ def main():
             editor = 'C:\\' + str(PureWindowsPath(GAME_LINK.relative_to('drive_c') / EDITOR))
             target = ['Z:' + str(PureWindowsPath(project))] if project else []
             log = state / f'launch-{time.time_ns()}.log'
+            if args.d3d12_diag and not args.rosetta:
+                env['MULLION_D3D12_GPU_ERRORS'] = '1'
+                env['MULLION_LOG_LEVEL'] = 'info'
+                env['MULLION_LOG_PATH'] = str(log.with_suffix('.mullion.log'))
+                env['MULLION_DIAG_PATH'] = str(log.with_suffix('.mullion-diag'))
             decisions = DecisionLog(log.with_suffix('.decisions.jsonl'),
                                     'metalsharp-rosetta' if args.rosetta else 'metalsharp-arm64')
             decisions.decision('Runtime route', 'rosetta' if args.rosetta else 'apple-silicon',
@@ -740,23 +885,52 @@ def main():
                                f'Resolved from --power-mode {args.power_mode}.', 'performance')
             decisions.emit('milestone', 'Editor process starting')
             print(f'Launching UEFN with {graphics}. Log: {log}', flush=True)
+            editor_log_path = local_app_data / EDITOR_LOG_RELATIVE
+            crashes_dir = local_app_data / 'UnrealEditorFortnite/Saved/Crashes'
+            launch_started_epoch = time.time()
             monitor = EditorShutdownMonitor(
-                local_app_data / EDITOR_LOG_RELATIVE,
+                editor_log_path,
                 on_closing=lambda: print('Closing UEFN… waiting for the editor to finish shutting down.', flush=True),
             )
             monitor.start()
             editor_launched = True
+            stopped_for = None
             try:
-                with log.open('xb') as output:
-                    code = subprocess.run([wine, editor, *target, *arguments], env=env, cwd=(link / EDITOR).parent,
-                                          stdout=output, stderr=subprocess.STDOUT).returncode
+                raw_code, stopped_for = _run_editor_process(
+                    [wine, editor, *target, *arguments],
+                    env=env,
+                    cwd=(link / EDITOR).parent,
+                    log_path=log,
+                )
             finally:
                 monitor.stop()
-            if monitor.is_known_teardown_exit(code):
+            teardown_ignored = monitor.is_known_teardown_exit(raw_code)
+            if teardown_ignored:
                 decisions.emit('milestone', 'Ignored known Wine named-pipe shutdown error (raw exit code 3)')
-                code = 0
+            diagnosis = diagnose_exit(
+                raw_code,
+                renderer=args.renderer,
+                known_teardown=teardown_ignored,
+                stopped_for=stopped_for,
+                launcher_log=log,
+                editor_log=editor_log_path,
+                crashes_dir=crashes_dir,
+                min_mtime=launch_started_epoch,
+            )
+            code = diagnosis['normalized_exit_code']
+            log_analysis = diagnosis['log_analysis']
+            if code != 0 or log_analysis['gpu_timeouts'] or log_analysis['pipeline_archive_errors'] or log_analysis['device_removed']:
+                write_diagnosis(log.with_suffix('.diagnosis.json'), diagnosis)
+                decisions.emit(
+                    'milestone',
+                    diagnosis['summary'],
+                    category=diagnosis['category'],
+                    raw_exit_code=raw_code,
+                    normalized_exit_code=code,
+                )
+                print(format_diagnosis(diagnosis), file=sys.stderr, flush=True)
             editor_exit_code = code
-            decisions.finish(code)
+            decisions.finish(code, stopped_for=stopped_for)
             return code
         finally:
             signal.signal(signal.SIGTERM, prev_sigterm)
@@ -783,7 +957,7 @@ def main():
 
 if __name__ == '__main__':
     try:
-        sys.exit(main())
+        sys.exit(normalize_exit_code(main()))
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         print(f'UEFN: {error}', file=sys.stderr)
         sys.exit(1)

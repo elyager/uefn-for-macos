@@ -2729,7 +2729,16 @@ final class DistributionController: NSObject, NSApplicationDelegate, NSWindowDel
                 if wasSignIn && cancelled {
                     self.append("Epic sign-in cancelled.\n", tone: .info)
                 } else if result != 0 {
-                    self.append("\nOperation ended with status \(result).\n", tone: .error)
+                    let detail: String
+                    switch result {
+                    case 143, 241:
+                        detail = " (terminated by SIGTERM)"
+                    case 3:
+                        detail = " (UEFN fatal/abort exit; see launch log and CrashContext for details)"
+                    default:
+                        detail = ""
+                    }
+                    self.append("\nOperation ended with status \(result)\(detail).\n", tone: .error)
                 }
                 #if SPARKLE_UPDATES
                 let resumeUpdate = self.resumeLauncherUpdate
