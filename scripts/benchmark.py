@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import plistlib
 import re
 import shutil
 import signal
@@ -26,6 +27,10 @@ import urllib.error
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from scripts.runtime.presets import LAUNCH_PRESETS, PRESET_NAMES
+
 DEFAULT_SEED = Path.home() / 'Library/Application Support/UEFN MetalSharp'
 DEFAULT_GAME = ROOT / '.runtime/apple-silicon/prefix/drive_c/Program Files/Epic Games/Fortnite'
 DEFAULT_PROJECT = ROOT / '.runtime/projects/SmallTest-Recovered/SmallTest.uefnproject'
@@ -106,7 +111,113 @@ def read_rusage(pid):
         'qos_user_interactive_s': buf.ri_cpu_time_qos_user_interactive * _TICKS_TO_SEC,
         'instructions': buf.ri_instructions,
         'cycles': buf.ri_cycles,
+        'billed_energy': buf.ri_billed_energy,
+        'serviced_energy': buf.ri_serviced_energy,
     }
+
+
+def parse_pmset_battery(output):
+    """Parse ``pmset -g batt`` output into power source, charge percent, and remaining time."""
+    if not output:
+        return {}
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    info = {}
+    if lines:
+        m_src = re.search(r"Now drawing from '([^']+)'", lines[0])
+        if m_src:
+            info['power_source'] = m_src.group(1)
+    for line in lines[1:]:
+        m_pct = re.search(r'(\d+)%', line)
+        if m_pct:
+            info['percent'] = int(m_pct.group(1))
+        m_rem = re.search(r'(\d+:\d+)\s+remaining', line)
+        if m_rem:
+            info['remaining'] = m_rem.group(1)
+        break
+    return info
+
+
+def parse_smart_battery_plist(raw_bytes):
+    """Parse ``ioreg -r -c AppleSmartBattery -a`` XML plist output."""
+    if not raw_bytes:
+        return {}
+    try:
+        entries = plistlib.loads(raw_bytes)
+    except Exception:
+        return {}
+    if not isinstance(entries, list) or not entries:
+        return {}
+    batt = entries[0]
+    if not isinstance(batt, dict):
+        return {}
+    telemetry = batt.get('PowerTelemetryData') or {}
+    raw_amp = batt.get('InstantAmperage')
+    if isinstance(raw_amp, int) and raw_amp >= (1 << 63):
+        raw_amp -= (1 << 64)
+    return {
+        'external_connected': batt.get('ExternalConnected'),
+        'is_charging': batt.get('IsCharging'),
+        'current_capacity_pct': batt.get('CurrentCapacity'),
+        'raw_current_mah': batt.get('AppleRawCurrentCapacity'),
+        'raw_max_mah': batt.get('AppleRawMaxCapacity'),
+        'voltage_mv': batt.get('Voltage'),
+        'instant_amperage_ma': raw_amp,
+        'system_load_mw': telemetry.get('SystemLoad'),
+        'system_power_in_mw': telemetry.get('SystemPowerIn'),
+        'system_energy_consumed_mwh': telemetry.get('SystemEnergyConsumed'),
+    }
+
+
+def read_power_telemetry():
+    """Capture host power source, battery percentage/capacity, and energy telemetry."""
+    data = {}
+    try:
+        pmset_out = subprocess.check_output(['/usr/bin/pmset', '-g', 'batt'], text=True, timeout=3)
+        data.update(parse_pmset_battery(pmset_out))
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        ioreg_bytes = subprocess.check_output(['/usr/sbin/ioreg', '-r', '-c', 'AppleSmartBattery', '-a'], timeout=3)
+        data.update(parse_smart_battery_plist(ioreg_bytes))
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return data
+
+
+def compute_power_delta(before, after, duration_s):
+    """Compute battery drain and energy deltas across a benchmark trial."""
+    if not before and not after:
+        return {}
+    elapsed_h = max(duration_s, 0.1) / 3600.0
+    delta = {
+        'power_source_start': before.get('power_source'),
+        'power_source_end': after.get('power_source'),
+        'duration_s': round(duration_s, 2),
+    }
+    pct_before = before.get('current_capacity_pct', before.get('percent'))
+    pct_after = after.get('current_capacity_pct', after.get('percent'))
+    if isinstance(pct_before, (int, float)) and isinstance(pct_after, (int, float)):
+        pct_drop = round(pct_before - pct_after, 2)
+        delta['battery_pct_start'] = pct_before
+        delta['battery_pct_end'] = pct_after
+        delta['battery_drain_pct'] = pct_drop
+        delta['drain_pct_per_hour'] = round(pct_drop / elapsed_h, 2)
+    mah_before = before.get('raw_current_mah')
+    mah_after = after.get('raw_current_mah')
+    if isinstance(mah_before, (int, float)) and isinstance(mah_after, (int, float)):
+        mah_drop = round(mah_before - mah_after, 2)
+        delta['battery_mah_start'] = mah_before
+        delta['battery_mah_end'] = mah_after
+        delta['battery_drain_mah'] = mah_drop
+        delta['drain_mah_per_hour'] = round(mah_drop / elapsed_h, 2)
+    e_before = before.get('system_energy_consumed_mwh')
+    e_after = after.get('system_energy_consumed_mwh')
+    if isinstance(e_before, (int, float)) and isinstance(e_after, (int, float)) and e_after >= e_before:
+        delta['system_energy_mwh_delta'] = round(e_after - e_before, 2)
+    load_vals = [v for v in (before.get('system_load_mw'), after.get('system_load_mw')) if isinstance(v, (int, float))]
+    if load_vals:
+        delta['avg_system_load_w'] = round((sum(load_vals) / len(load_vals)) / 1000.0, 2)
+    return delta
 
 
 def read_host_vm():
@@ -722,7 +833,8 @@ def run_trial(name, *, seed_dir, game_dir, work_root, renderer, perf_profile,
               directory_poll_ms=500, runtime_app=None, extra_env=None, extra_args=None,
               cef_gpu_off=False, reuse_state_dir=None, workload='startup',
               project_seed=None, settle_s=15.0, timeout_s=300.0, mcp_port=8123,
-              capture_vmmap=False, capture_metal=False, capture_sample=False):
+              capture_vmmap=False, capture_metal=False, capture_sample=False,
+              power_mode='auto', preset=None):
     if reuse_state_dir is not None:
         state_dir = reuse_state_dir
         old_log = state_dir / LOG_REL
@@ -749,9 +861,12 @@ def run_trial(name, *, seed_dir, game_dir, work_root, renderer, perf_profile,
         '--renderer', renderer,
         '--directory-poll-ms', str(directory_poll_ms),
         '--perf-profile', perf_profile,
+        '--power-mode', power_mode,
         *project_arg,
         f'--extra-arg=-ModelContextProtocolPort={mcp_port}',
     ]
+    if preset is not None:
+        cmd.extend(['--preset', preset])
     if runtime_app is not None:
         cmd.extend(['--runtime-app', str(runtime_app)])
     for item in (extra_env or []):
@@ -760,6 +875,7 @@ def run_trial(name, *, seed_dir, game_dir, work_root, renderer, perf_profile,
         cmd.append(f'--extra-arg={arg}')
 
     vm_before = read_host_vm()
+    power_before = read_power_telemetry()
     baseline_all_wine = list_all_wine_pids()
     baseline_editors = list_matching_pids('UnrealEditorFortnite-Win64-Shipping.exe')
     baseline_servers = list_matching_pids('wineserver')
@@ -882,18 +998,25 @@ def run_trial(name, *, seed_dir, game_dir, work_root, renderer, perf_profile,
         print('Launcher output:\n' + launcher_output.strip(), flush=True)
 
     vm_after = read_host_vm()
+    power_after = read_power_telemetry()
+    wall_total_s = time.monotonic() - started
+    power_delta = compute_power_delta(power_before, power_after, wall_total_s)
     final_log = parse_uefn_log(log_path)
     steady = {}
     if settle_start and settle_editor_start and last_editor:
         dt = max(0.1, time.monotonic() - settle_start)
         ed_cpu = (last_editor['user_s'] + last_editor['sys_s']) - (settle_editor_start['user_s'] + settle_editor_start['sys_s'])
         steady['editor_cpu_pct'] = round(100.0 * ed_cpu / dt, 1)
+        if 'billed_energy' in last_editor and 'billed_energy' in settle_editor_start:
+            steady['editor_billed_energy_delta'] = max(0, last_editor['billed_energy'] - settle_editor_start['billed_energy'])
         if settle_server_start and last_server:
             srv_cpu = (last_server['user_s'] + last_server['sys_s']) - (settle_server_start['user_s'] + settle_server_start['sys_s'])
             steady['wineserver_cpu_pct'] = round(100.0 * srv_cpu / dt, 1)
 
     result = {
         'name': name,
+        'preset': preset,
+        'power_mode': power_mode,
         'renderer': renderer,
         'perf_profile': perf_profile,
         'directory_poll_ms': directory_poll_ms,
@@ -909,10 +1032,12 @@ def run_trial(name, *, seed_dir, game_dir, work_root, renderer, perf_profile,
         'engine_init_s': final_log.get('engine_init_s'),
         'wall_to_init_s': round(wall_to_init, 2) if wall_to_init is not None else None,
         'wall_to_mcp_s': round(wall_to_mcp, 2) if wall_to_mcp is not None else None,
+        'wall_total_s': round(wall_total_s, 2),
         'peak_phys_footprint_gib': round(peak_footprint, 3),
         'editor_final': {k: round(v, 3) if isinstance(v, float) else v for k, v in (last_editor or {}).items()},
         'wineserver_final': {k: round(v, 3) if isinstance(v, float) else v for k, v in (last_server or {}).items()},
         'steady_state': steady,
+        'power_delta': power_delta,
         'host_vm_delta': {
             'pageouts': vm_after['pageouts'] - vm_before['pageouts'],
             'swapouts': vm_after['swapouts'] - vm_before['swapouts'],
@@ -932,6 +1057,64 @@ def run_trial(name, *, seed_dir, game_dir, work_root, renderer, perf_profile,
         'vmmap_summary': vmmap_summary,
     }
     return result, state_dir
+
+
+def summarize_comparison_table(report):
+    """Build structured comparison rows from recorded trials without fabricating missing values."""
+    rows = []
+    for trial in report.get('trials') or []:
+        metal = trial.get('metal') or {}
+        steady = trial.get('steady_state') or {}
+        power = trial.get('power_delta') or {}
+        rows.append({
+            'name': trial.get('name'),
+            'preset': trial.get('preset'),
+            'power_mode': trial.get('power_mode'),
+            'renderer': trial.get('renderer'),
+            'perf_profile': trial.get('perf_profile'),
+            'wall_to_init_s': trial.get('wall_to_init_s'),
+            'fps_median': metal.get('fps_median'),
+            'fps_mean': metal.get('fps_mean'),
+            'avg_gpu_ms': metal.get('avg_gpu_ms'),
+            'editor_cpu_pct': steady.get('editor_cpu_pct'),
+            'peak_phys_footprint_gib': trial.get('peak_phys_footprint_gib'),
+            'battery_drain_pct': power.get('battery_drain_pct'),
+            'drain_pct_per_hour': power.get('drain_pct_per_hour'),
+            'avg_system_load_w': power.get('avg_system_load_w'),
+            'rhi_errors': trial.get('rhi_errors'),
+        })
+    return rows
+
+
+def format_comparison_markdown(report):
+    """Format recorded benchmark trials as a Markdown table, marking missing measurements honestly."""
+    def _fmt(val, suffix=''):
+        return f'{val}{suffix}' if val is not None else 'not measured'
+
+    lines = [
+        f"# Benchmark Report ({report.get('timestamp', 'unknown')})",
+        '',
+        f"- Host: macOS {report.get('macos', 'unknown')} ({report.get('machine', 'unknown')})",
+        f"- Power: {report.get('power', 'unknown')}",
+        f"- Workload: {report.get('workload', 'unknown')}",
+        '',
+        '| Trial | Preset / Power | Renderer | Init (s) | FPS med | GPU (ms) | CPU (%) | Peak RAM (GiB) | Batt Drain | Avg Load (W) | RHI Err |',
+        '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+    ]
+    for row in summarize_comparison_table(report):
+        mode_label = row['preset'] or row['power_mode'] or 'default'
+        drain = (
+            f"{row['battery_drain_pct']}% ({row['drain_pct_per_hour']}%/h)"
+            if row['battery_drain_pct'] is not None and row['drain_pct_per_hour'] is not None
+            else 'not measured'
+        )
+        lines.append(
+            f"| {row['name']} | {mode_label} | {row['renderer']} | "
+            f"{_fmt(row['wall_to_init_s'])} | {_fmt(row['fps_median'])} | {_fmt(row['avg_gpu_ms'])} | "
+            f"{_fmt(row['editor_cpu_pct'])} | {_fmt(row['peak_phys_footprint_gib'])} | "
+            f"{drain} | {_fmt(row['avg_system_load_w'])} | {_fmt(row['rhi_errors'])} |"
+        )
+    return '\n'.join(lines) + '\n'
 
 
 NAMED_EXPERIMENTS = {
@@ -966,6 +1149,8 @@ def main():
     parser.add_argument('--renderer', choices=('d3d11', 'd3d12'), default='d3d11')
     parser.add_argument('--workload', choices=('startup', 'viewport'), default='startup')
     parser.add_argument('--profiles', nargs='+', default=['legacy', 'aggressive'])
+    parser.add_argument('--presets', nargs='+', choices=PRESET_NAMES,
+                        help='Benchmark named launcher presets (e.g. battery-saver lite balanced performance)')
     parser.add_argument('--settle-s', type=float, default=15.0)
     parser.add_argument('--timeout-s', type=float, default=240.0)
     parser.add_argument('--vmmap', action='store_true', help='Capture vmmap --summary on each trial')
@@ -986,21 +1171,31 @@ def main():
     out_dir.mkdir(parents=True, exist_ok=True)
 
     report_path = out_dir / 'report.json'
+    comparison_path = out_dir / 'comparison.md'
     results = []
     states = {}
+    trial_specs = list(args.presets) if args.presets else list(args.profiles)
     with tempfile.TemporaryDirectory(prefix='uefn-bench-') as tmp:
         work_root = Path(tmp)
-        for idx, spec in enumerate(args.profiles):
+        for idx, spec in enumerate(trial_specs):
             warm = spec.endswith('-warm')
             base_key = spec[:-5] if warm else spec
-            if base_key in NAMED_EXPERIMENTS:
+            trial_preset = None
+            trial_power_mode = 'auto'
+            if args.presets or base_key in LAUNCH_PRESETS:
+                preset_cfg = LAUNCH_PRESETS[base_key]
+                trial_preset = preset_cfg.name
+                trial_power_mode = preset_cfg.power_mode
+                base_profile = preset_cfg.perf_profile
+                extra_env, extra_args, poll_ms, cef_gpu_off, exp_renderer, exp_runtime = [], [], preset_cfg.directory_poll_ms, True, None, None
+            elif base_key in NAMED_EXPERIMENTS:
                 base_profile, extra_env, extra_args, poll_ms, cef_gpu_off, exp_renderer, exp_runtime = NAMED_EXPERIMENTS[base_key]
             else:
                 base_profile, extra_env, extra_args, poll_ms, cef_gpu_off, exp_renderer, exp_runtime = base_key, [], [], 500, True, None, None
             trial_renderer = exp_renderer or args.renderer
             trial_runtime = args.runtime_app or exp_runtime
             reuse = states.get(base_key) if warm else None
-            print(f'\n=== Trial {idx + 1}/{len(args.profiles)}: {spec} ({trial_renderer}, poll={poll_ms}ms) ===', flush=True)
+            print(f'\n=== Trial {idx + 1}/{len(trial_specs)}: {spec} ({trial_renderer}, poll={poll_ms}ms) ===', flush=True)
             res, state_dir = run_trial(
                 spec,
                 seed_dir=args.seed_dir,
@@ -1022,6 +1217,8 @@ def main():
                 capture_vmmap=args.vmmap,
                 capture_metal=(not args.no_metal),
                 capture_sample=args.sample,
+                power_mode=trial_power_mode,
+                preset=trial_preset,
             )
             states[base_key] = state_dir
             results.append(res)
@@ -1038,8 +1235,11 @@ def main():
                 'trials': results,
             }
             report_path.write_text(json.dumps(report, indent=2) + '\n')
+            comparison_path.write_text(format_comparison_markdown(report))
             print(json.dumps({
                 'name': res['name'],
+                'preset': res['preset'],
+                'power_mode': res['power_mode'],
                 'engine_init_s': res['engine_init_s'],
                 'wall_to_init_s': res['wall_to_init_s'],
                 'wall_to_mcp_s': res['wall_to_mcp_s'],
@@ -1049,6 +1249,7 @@ def main():
                 'editor_pageins': res['editor_final'].get('pageins'),
                 'wineserver_cpu_s': round(res['wineserver_final'].get('user_s', 0) + res['wineserver_final'].get('sys_s', 0), 2),
                 'steady_state': res['steady_state'],
+                'power_delta': res['power_delta'],
                 'metal': res['metal'],
                 'mcp_tools': (res['mcp'] or {}).get('tools'),
                 'mcp_note': (res['mcp'] or {}).get('note'),
@@ -1057,6 +1258,7 @@ def main():
             }, indent=2), flush=True)
 
     print(f'\nSaved benchmark report: {report_path}', flush=True)
+    print(f'Saved comparison table: {comparison_path}', flush=True)
 
 
 if __name__ == '__main__':

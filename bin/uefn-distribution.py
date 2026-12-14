@@ -340,13 +340,21 @@ def main():
         parser = argparse.ArgumentParser()
         parser.add_argument('game', type=Path, nargs='?')
         parser.add_argument('--renderer', choices=launcher.RENDERER_FLAGS, default=launcher.DEFAULT_RENDERER)
-        parser.add_argument('--power-mode', choices=launcher.POWER_MODES, default=launcher.DEFAULT_POWER_MODE)
+        parser.add_argument('--preset', choices=launcher.PRESET_NAMES)
+        parser.add_argument('--power-mode', choices=launcher.POWER_MODES)
         options = parser.parse_args(arguments)
         game = options.game or GAME
         require(options.game is not None or READY.is_file(),
                 'Click Install Fortnite + UEFN first, or choose existing files.')
+        power_args = []
+        if options.preset:
+            power_args.extend(['--preset', options.preset])
+        if options.power_mode:
+            power_args.extend(['--power-mode', options.power_mode])
+        elif not options.preset:
+            power_args.extend(['--power-mode', launcher.DEFAULT_POWER_MODE])
         sys.argv = [sys.argv[0], '--state-dir', str(STATE), '--game', str(game),
-                    '--renderer', options.renderer, '--power-mode', options.power_mode]
+                    '--renderer', options.renderer, *power_args]
         return launcher.main()
     if action == 'check-update':
         parser = argparse.ArgumentParser()

@@ -1564,10 +1564,11 @@ final class DistributionController: NSObject, NSApplicationDelegate, NSWindowDel
         ("DX11 / SM5", "d3d11"),
     ]
     private static let powerModeOptions: [(String, String)] = [
-        ("Auto (60 AC / 30 Batt)", "auto"),
-        ("Performance (60 FPS)", "performance"),
-        ("Battery Saver (30 FPS)", "battery"),
-        ("Lite (Low GPU, Active BG)", "lite"),
+        ("Auto (Perf AC / Batt Saver)", "auto"),
+        ("Performance (60 FPS, P-Core)", "performance"),
+        ("Balanced (45 FPS, 60% Scale)", "balanced"),
+        ("Battery Saver (30 FPS, 40% Low)", "battery"),
+        ("Lite (30 FPS, Low GPU, Active BG)", "lite"),
     ]
 
     private let state = FileManager.default.homeDirectoryForCurrentUser
@@ -1744,7 +1745,7 @@ final class DistributionController: NSObject, NSApplicationDelegate, NSWindowDel
         picker.target = self
         picker.action = #selector(changePowerMode(_:))
         picker.setAccessibilityLabel("Power Mode")
-        picker.toolTip = "Automatic caps UEFN to 30 FPS with Medium viewport quality and relaxes CPU QoS when running on battery."
+        picker.toolTip = "Auto switches between Performance on AC and Battery Saver (30 FPS, 40% Low GPU, relaxed QoS) on battery. Balanced uses 45 FPS / 60% scale. Lite keeps 30 FPS / 40% Low GPU with active background execution."
     }
 
     private func applyTheme(_ theme: LauncherTheme, initial: Bool = false) {

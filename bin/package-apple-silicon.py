@@ -9,6 +9,7 @@ FILES = (
     ('bin/run-mullion-uefn.py', 'bin/run-mullion-uefn.py'),
     ('scripts/runtime/common.py', 'scripts/runtime/common.py'),
     ('scripts/runtime/crash_diagnostics.py', 'scripts/runtime/crash_diagnostics.py'),
+    ('scripts/runtime/presets.py', 'scripts/runtime/presets.py'),
     ('scripts/runtime/telemetry.py', 'scripts/runtime/telemetry.py'),
     ('scripts/runtime/epic_bottle.py', 'scripts/runtime/epic_bottle.py'),
     ('scripts/runtime/wine_allocation_fix.py', 'scripts/runtime/wine_allocation_fix.py'),

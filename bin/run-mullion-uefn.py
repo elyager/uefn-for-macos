@@ -23,6 +23,23 @@ from scripts.runtime.crash_diagnostics import (
     write_diagnosis,
 )
 from scripts.runtime.epic_bottle import bottle_path, bottles, editor_installs, updater_shortcut
+from scripts.runtime.presets import (
+    BALANCED_EXEC_CMDS,
+    BATTERY_SAVER_EXEC_CMDS,
+    DEFAULT_DIRECTORY_POLL_MS,
+    DEFAULT_PERF_PROFILE,
+    DEFAULT_POWER_MODE,
+    LAUNCH_PRESETS,
+    LITE_EXEC_CMDS,
+    METAL_4_MACOS,
+    PERF_PROFILES,
+    POWER_MODES,
+    PRESET_NAMES,
+    apply_perf_profile as apply_preset_perf_profile,
+    format_presets_table,
+    resolve_launch_config,
+    resolve_power_mode,
+)
 from scripts.runtime.wine_allocation_fix import build, has_expected_patch
 from scripts.runtime.wine_watcher_fix import SERVER_PATHS, install as install_watchers, poll_interval
 from scripts.runtime.telemetry import DecisionLog
@@ -37,53 +54,12 @@ WINSOCK_PAYLOAD = ROOT / 'scripts/runtime/lore-winsock/ws2_32.dll'
 STOCK_WINSOCK_SHA256 = '452f14c6424ec0a77edfa15879c9a2c7ed544c7d3c703d80b3c36e70e2ab42dd'
 PATCHED_WINSOCK_SHA256 = '0ace212b23fe94ad0fbe1699e41d1fd890470bf9b3eca01c1f00bf9c34443ebc'
 MINIMUM_MACOS = 15
-METAL_4_MACOS = 27
 EDITOR = Path('FortniteGame/Binaries/Win64') / EDITOR_NAME
 GAME_LINK = Path('drive_c/Program Files/Epic Games/Fortnite')
 DEFAULT_RENDERER = 'd3d12'
-DEFAULT_DIRECTORY_POLL_MS = 500
-DEFAULT_PERF_PROFILE = 'fast'
-PERF_PROFILES = ('legacy', 'fast', 'aggressive')
-DEFAULT_POWER_MODE = 'auto'
-POWER_MODES = ('auto', 'performance', 'battery', 'lite')
 DEFAULT_MCP_PORT = 8000
 BATTERY_SAVER_MAX_FPS = 30
-BATTERY_SAVER_EXEC_CMDS = (
-    f't.MaxFPS {BATTERY_SAVER_MAX_FPS}',
-    't.IdleWhenNotForeground 1',
-    'sg.ViewDistanceQuality 1',
-    'sg.ShadowQuality 1',
-    'sg.GlobalIlluminationQuality 1',
-    'sg.ReflectionQuality 1',
-    'sg.AntiAliasingQuality 1',
-    'sg.TextureQuality 2',
-    'sg.EffectsQuality 1',
-    'sg.PostProcessQuality 1',
-    'sg.ShadingQuality 1',
-    'r.ScreenPercentage 75',
-    'r.Shadow.Virtual.Enable 0',
-    'r.Lumen.DiffuseIndirect.Allow 0',
-)
 LITE_MAX_FPS = 30
-LITE_EXEC_CMDS = (
-    f't.MaxFPS {LITE_MAX_FPS}',
-    't.IdleWhenNotForeground 0',
-    'r.CEFGPUAcceleration 0',
-    'sg.ViewDistanceQuality 0',
-    'sg.ShadowQuality 0',
-    'sg.GlobalIlluminationQuality 0',
-    'sg.ReflectionQuality 0',
-    'sg.AntiAliasingQuality 0',
-    'sg.TextureQuality 0',
-    'sg.EffectsQuality 0',
-    'sg.PostProcessQuality 0',
-    'sg.ShadingQuality 0',
-    'sg.LandscapeQuality 0',
-    'r.ScreenPercentage 40',
-    'r.Editor.Viewport.ScreenPercentage 40',
-    'r.Shadow.Virtual.Enable 0',
-    'r.Lumen.DiffuseIndirect.Allow 0',
-)
 RENDERER_FLAGS = {'d3d12': ('-d3d12',), 'd3d11': ('-dx11', '-sm5')}
 EDITOR_FLAGS = (
     '-r.RayTracing=0',
@@ -220,41 +196,18 @@ def on_battery_power():
 
 
 def resolve_battery_saver(power_mode):
-    if power_mode == 'battery':
-        return True
-    if power_mode in ('performance', 'lite'):
-        return False
-    return on_battery_power()
+    return resolve_power_mode(power_mode, on_battery_power) == 'battery'
 
 
 def apply_perf_profile(env, state, renderer, macos, profile, battery_saver=False):
-    if profile == 'legacy':
-        return None
-    env.update(
-        WINE_4K_PAGES='0',
-        FEX_VECTORTSOENABLED='0',
-        FEX_MEMCPYSETTSOENABLED='0',
-        FEX_HALFBARRIERTSOENABLED='1',
-        FEX_X87REDUCEDPRECISION='1',
-        FEX_MULTIBLOCK='1',
-        FEX_DYNAMICL1CACHE='1',
-        MULLION_LOG_LEVEL='none',
+    apply_preset_perf_profile(
+        env,
+        renderer,
+        macos,
+        profile,
+        relax_qos=battery_saver,
+        metal_4_macos=METAL_4_MACOS,
     )
-    if not battery_saver:
-        env['WINE_THREAD_QOS'] = '2'
-    if profile == 'aggressive':
-        if renderer == 'd3d12' and macos >= METAL_4_MACOS:
-            env.update(
-                MULLION_D3D12_PARALLEL_COMMANDS='1',
-                MULLION_D3D12_ENCODE_THREADS='4',
-                MULLION_D3D12_DEFER_PIPELINES='1',
-                MULLION_D3D12_ICB_DEVICE_POOL='1',
-            )
-        env.update(
-            FEX_TSOENABLED='0',
-            FEX_SMCCHECKS='mtrack',
-            FEX_DISABLEL2CACHE='1',
-        )
     return None
 
 
@@ -583,6 +536,7 @@ def main():
     source.add_argument('--bottle', help='CrossOver bottle name or path; use its Epic files in place')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--list-installs', action='store_true', help='List complete Epic Fortnite and UEFN installs')
+    mode.add_argument('--list-presets', action='store_true', help='List launch presets and expected performance/battery tradeoffs')
     mode.add_argument('--open-updater', action='store_true', help='Open Epic Games Launcher in the selected bottle')
     mode.add_argument('--prepare-only', action='store_true', help='Prepare the runtime and defaults without opening UEFN')
     mode.add_argument('--check', action='store_true', help='Verify the prepared runtime and game without launching UEFN')
@@ -596,12 +550,14 @@ def main():
     parser.add_argument('--runtime-app', type=Path,
                         help='Use an explicit MetalSharp-Wine.app bundle (skips pinned v6.0 binary patching)')
     parser.add_argument('--state-dir', type=Path, help='Parent directory for the launcher profile')
-    parser.add_argument('--directory-poll-ms', type=int, choices=(50, 500, 60000), default=DEFAULT_DIRECTORY_POLL_MS,
-                        help='Directory polling in ms (default %(default)s). Use 50 for faster detection or 60000 for minimal CPU.')
-    parser.add_argument('--perf-profile', choices=PERF_PROFILES, default=DEFAULT_PERF_PROFILE,
-                        help='Performance tuning profile for Apple Silicon (legacy, fast, aggressive; default %(default)s).')
-    parser.add_argument('--power-mode', choices=POWER_MODES, default=DEFAULT_POWER_MODE,
-                        help='Power mode (auto enables 30 FPS + Medium viewport battery saver on battery; performance keeps 60 FPS; battery forces battery saver; lite uses Low GPU settings with active background).')
+    parser.add_argument('--directory-poll-ms', type=int, choices=(50, 500, 60000), default=None,
+                        help=f'Directory polling in ms (default {DEFAULT_DIRECTORY_POLL_MS}). Use 50 for faster detection or 60000 for minimal CPU.')
+    parser.add_argument('--preset', choices=PRESET_NAMES, default=None,
+                        help='Named session preset combining power mode and FEX/Mullion profile (overridden by explicit flags).')
+    parser.add_argument('--perf-profile', choices=PERF_PROFILES, default=None,
+                        help=f'Performance tuning profile for Apple Silicon (legacy, fast, aggressive; default {DEFAULT_PERF_PROFILE}).')
+    parser.add_argument('--power-mode', choices=POWER_MODES, default=None,
+                        help='Power mode (auto chooses performance on AC / battery saver on battery; performance=60 FPS; balanced=45 FPS/60%%; battery=30 FPS/40%% Low GPU; lite=30 FPS/40%% Low GPU with active background).')
     parser.add_argument('--env', action='append', default=[], metavar='KEY=VALUE',
                         help='Extra environment override passed to Wine/FEX/Mullion (repeatable).')
     parser.add_argument('--extra-arg', action='append', default=[], metavar='ARG',
@@ -611,6 +567,9 @@ def main():
     parser.add_argument('--d3d12-diag', action='store_true',
                         help='Enable Mullion D3D12 GPU error and info logging for crash/map-load triage.')
     args = parser.parse_args()
+    if args.list_presets:
+        print(format_presets_table())
+        return 0
     if args.game and (args.list_installs or args.open_updater):
         parser.error('--list-installs and --open-updater use bottles, not --game')
     selected_bottle = bottle_path(args.bottle) if args.bottle else None
@@ -700,6 +659,11 @@ def main():
         candidate = Path(stored_prefs['runtime_app']).expanduser()
         if (candidate / 'Contents/MacOS/wine').is_file() and (candidate / 'Contents/MacOS/wineserver').is_file():
             selected_runtime_app = candidate
+    effective_poll_ms = (
+        args.directory_poll_ms
+        if args.directory_poll_ms is not None
+        else (LAUNCH_PRESETS[args.preset].directory_poll_ms if args.preset else DEFAULT_DIRECTORY_POLL_MS)
+    )
     if args.check:
         if selected_runtime_app:
             runtime = selected_runtime_app.expanduser().resolve()
@@ -709,7 +673,7 @@ def main():
         else:
             runtime = runtime_path(state, args.rosetta)
             require(runtime.is_dir(), f'Runtime missing at {runtime}. Run with --prepare-only first.')
-            verify_runtime(runtime, args.rosetta, args.directory_poll_ms)
+            verify_runtime(runtime, args.rosetta, effective_poll_ms)
         print(f'Runtime and UEFN executable checks passed. Game: {game}')
         return 0
 
@@ -730,23 +694,29 @@ def main():
             prepare_kwargs = {}
             if cached_fp is not None or args.prepare_only:
                 prepare_kwargs = {'cached_verification': cached_fp, 'force_verify': args.prepare_only}
-            app = prepare_runtime(state, args.runtime_archive, args.rosetta, args.directory_poll_ms, **prepare_kwargs)
-            verified_fp = runtime_fingerprint(runtime_path(state, args.rosetta), args.rosetta, args.directory_poll_ms)
+            app = prepare_runtime(state, args.runtime_archive, args.rosetta, effective_poll_ms, **prepare_kwargs)
+            verified_fp = runtime_fingerprint(runtime_path(state, args.rosetta), args.rosetta, effective_poll_ms)
             if not args.rosetta:
                 polling_descriptions = {
                     50: 'faster file detection',
                     500: 'lower CPU, short-lived files may be missed',
                     60000: 'minimal CPU, directory polling effectively disabled',
                 }
-                polling_description = polling_descriptions.get(args.directory_poll_ms, 'custom interval')
-                print(f'Directory polling: {args.directory_poll_ms} ms ({polling_description})', flush=True)
+                polling_description = polling_descriptions.get(effective_poll_ms, 'custom interval')
+                print(f'Directory polling: {effective_poll_ms} ms ({polling_description})', flush=True)
         wine, server = (str(app / 'MacOS' / name) for name in ('wine', 'wineserver'))
         prefix, wine_home = state / 'prefix', state / 'home'
         wine_home.mkdir(parents=True, exist_ok=True)
         renderer = args.renderer.upper()
         renderer_flags = RENDERER_FLAGS[args.renderer]
-        lite_mode = args.power_mode == 'lite'
-        battery_saver = resolve_battery_saver(args.power_mode)
+        launch_cfg = resolve_launch_config(
+            preset=args.preset,
+            power_mode=args.power_mode,
+            perf_profile=args.perf_profile,
+            directory_poll_ms=args.directory_poll_ms,
+            on_battery_fn=on_battery_power,
+        )
+        power_spec = launch_cfg['spec']
         has_mcp_port = any(arg.lower().startswith('-modelcontextprotocolport=') for arg in args.extra_arg)
         mcp_flags = () if has_mcp_port else (f'-ModelContextProtocolPort={DEFAULT_MCP_PORT}',)
         arguments = (*renderer_flags, *EDITOR_FLAGS, *mcp_flags, *args.extra_arg)
@@ -767,24 +737,13 @@ def main():
                 print(cache_note, flush=True)
             env.update(GRAPHICS_BACKEND='dxmt', DXMT_RUNTIME_DIR=str(app / 'lib/mullion'),
                        MULLION_SHADER_CACHE='1', MULLION_SHADER_CACHE_PATH=str(cache))
-            apply_perf_profile(env, state, args.renderer, macos, args.perf_profile,
-                               battery_saver=battery_saver or lite_mode)
+            apply_perf_profile(env, state, args.renderer, macos, launch_cfg['perf_profile'],
+                               battery_saver=launch_cfg['relax_qos'])
             metal = 'Metal 3.2' if metal_32 else 'automatic Metal version'
             graphics = f'{renderer}/Mullion ({metal})'
-        if lite_mode:
-            exec_cmds.extend(LITE_EXEC_CMDS)
-            print(
-                f'Lite mode active: {LITE_MAX_FPS} FPS cap, Low viewport scalability '
-                '(40% resolution, Lumen/VSM off), active background (no idle throttle), automatic CPU QoS.',
-                flush=True,
-            )
-        elif battery_saver:
-            exec_cmds.extend(BATTERY_SAVER_EXEC_CMDS)
-            print(
-                f'Battery saver active: {BATTERY_SAVER_MAX_FPS} FPS cap, Medium viewport scalability '
-                '(Lumen/VSM off, 75% resolution), automatic CPU QoS.',
-                flush=True,
-            )
+        if launch_cfg['exec_cmds']:
+            exec_cmds.extend(launch_cfg['exec_cmds'])
+            print(f'{power_spec.label} mode active: {power_spec.summary}', flush=True)
         if exec_cmds:
             arguments += (f'-ExecCmds={", ".join(exec_cmds)}',)
         for item in args.env:
@@ -823,7 +782,7 @@ def main():
                 require(windows.drive.lower() == 'c:' and len(windows.parts) > 1, 'Wine did not resolve LocalAppData')
                 local_app_data = prefix / 'drive_c' / Path(*windows.parts[1:])
             install_editor_defaults(prefix, local_app_data, game,
-                                    background_active=None if args.prepare_only else lite_mode)
+                                    background_active=None if args.prepare_only else launch_cfg['background_active'])
             if game is not None or verified_fp is not None:
                 settings = dict(stored_prefs)
                 if game is not None:
@@ -875,14 +834,16 @@ def main():
                                    ['Metal 3.2', 'automatic'],
                                    f'macOS {macos}: Metal 3.2 below macOS {METAL_4_MACOS}; automatic otherwise.', 'graphics')
                 if not selected_runtime_app:
-                    decisions.decision('Directory polling', str(args.directory_poll_ms) + ' ms', ['50 ms', '500 ms', '60000 ms'],
+                    decisions.decision('Directory polling', str(effective_poll_ms) + ' ms', ['50 ms', '500 ms', '60000 ms'],
                                        '500 ms is the default and can miss short-lived files.', 'performance')
-                decisions.decision('Performance profile', args.perf_profile, list(PERF_PROFILES),
-                                   f'Applied from --perf-profile {args.perf_profile}.', 'performance')
-            resolved_power_mode = 'lite' if lite_mode else ('battery-saver' if battery_saver else 'performance')
-            decisions.decision('Power mode', resolved_power_mode,
-                               ['performance', 'battery-saver', 'lite'],
-                               f'Resolved from --power-mode {args.power_mode}.', 'performance')
+                decisions.decision('Performance profile', launch_cfg['perf_profile'], list(PERF_PROFILES),
+                                   f'Applied from --perf-profile {launch_cfg["perf_profile"]}.', 'performance')
+            if launch_cfg['preset']:
+                decisions.decision('Launch preset', launch_cfg['preset'], list(PRESET_NAMES),
+                                   LAUNCH_PRESETS[launch_cfg['preset']].summary, 'performance')
+            decisions.decision('Power mode', launch_cfg['decision_power_label'],
+                               ['performance', 'balanced', 'battery-saver', 'lite'],
+                               f'Resolved from --power-mode {launch_cfg["requested_power_mode"]}.', 'performance')
             decisions.emit('milestone', 'Editor process starting')
             print(f'Launching UEFN with {graphics}. Log: {log}', flush=True)
             editor_log_path = local_app_data / EDITOR_LOG_RELATIVE

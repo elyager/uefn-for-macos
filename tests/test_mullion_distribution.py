@@ -73,6 +73,13 @@ class DistributionWatcherTests(unittest.TestCase):
                     self.assertEqual(received[received.index('--power-mode') + 1], power_mode)
                     self.assertEqual(received[received.index('--game') + 1], '/game files')
 
+            with patch.object(distribution, 'STATE', Path(work)), \
+                    patch.object(sys, 'argv', ['uefn-tool', 'launch', '--preset', 'balanced', '/game files']), \
+                    patch.object(launcher, 'main', side_effect=lambda: list(sys.argv)):
+                received = distribution.main()
+                self.assertEqual(received[received.index('--preset') + 1], 'balanced')
+                self.assertNotIn('--power-mode', received)
+
     def test_managed_content_still_requires_completed_install(self):
         with tempfile.TemporaryDirectory() as work, \
                 patch.object(distribution, 'STATE', Path(work)), \
@@ -236,14 +243,80 @@ class LauncherRendererTests(unittest.TestCase):
                     if expect_saver:
                         self.assertIn(expected_exec, cmd)
                         self.assertIn('t.MaxFPS 30', expected_exec)
-                        self.assertIn('sg.ShadowQuality 1', expected_exec)
-                        self.assertIn('r.ScreenPercentage 75', expected_exec)
+                        self.assertIn('t.IdleWhenNotForeground 1', expected_exec)
+                        self.assertIn('sg.ShadowQuality 0', expected_exec)
+                        self.assertIn('sg.TextureQuality 0', expected_exec)
+                        self.assertIn('r.ScreenPercentage 40', expected_exec)
+                        self.assertIn('r.Editor.Viewport.ScreenPercentage 40', expected_exec)
                         self.assertIn('r.Lumen.DiffuseIndirect.Allow 0', expected_exec)
                         self.assertIn('r.Shadow.Virtual.Enable 0', expected_exec)
                         self.assertNotIn('WINE_THREAD_QOS', env)
                     else:
                         self.assertNotIn(expected_exec, cmd)
                         self.assertEqual(env.get('WINE_THREAD_QOS'), '2')
+
+    def test_preset_and_balanced_power_mode_with_override(self):
+        with tempfile.TemporaryDirectory() as work:
+            state = Path(work).resolve()
+            game = state / 'Fortnite'
+            editor = game / launcher.EDITOR
+            editor.parent.mkdir(parents=True)
+            editor.touch()
+            prefix = state / 'prefix'
+            local_app_data = prefix / 'drive_c/users/tester/AppData/Local'
+            local_app_data.mkdir(parents=True)
+            (prefix / 'system.reg').touch()
+            custom_app = state / 'CustomWine.app'
+            for name in ('wine', 'wineserver'):
+                binary = custom_app / 'Contents/MacOS' / name
+                binary.parent.mkdir(parents=True, exist_ok=True)
+                binary.touch()
+            (state / 'launcher.json').write_text(json.dumps({
+                'game': str(game),
+                'runtime_app': str(custom_app),
+                'local_app_data': str(local_app_data),
+            }))
+
+            with redirect_stdout(io.StringIO()), \
+                    patch.object(sys, 'argv', ['launcher', '--state-dir', work, '--preset', 'balanced']), \
+                    patch.object(launcher, 'on_battery_power', return_value=False), \
+                    patch.object(launcher.platform, 'system', return_value='Darwin'), \
+                    patch.object(launcher.platform, 'machine', return_value='arm64'), \
+                    patch.object(launcher.platform, 'mac_ver', return_value=('27.2.1', (), '')), \
+                    patch.object(launcher, 'exclusive_operation', return_value=nullcontext()), \
+                    patch.object(launcher, 'install_editor_defaults'), \
+                    patch.object(launcher.subprocess, 'Popen', _make_fake_popen(0)) as popen, \
+                    patch.object(launcher.subprocess, 'run', return_value=CompletedProcess([], 0)):
+                self.assertEqual(launcher.main(), 0)
+            cmd = popen.calls[0].args[0]
+            env = popen.calls[0].kwargs['env']
+            expected_exec = f'-ExecCmds={", ".join(launcher.BALANCED_EXEC_CMDS)}'
+            self.assertIn(expected_exec, cmd)
+            self.assertIn('t.MaxFPS 45', expected_exec)
+            self.assertIn('r.ScreenPercentage 60', expected_exec)
+            self.assertIn('sg.ShadowQuality 0', expected_exec)
+            self.assertEqual(env.get('WINE_THREAD_QOS'), '2')
+
+            # Explicit --power-mode lite overrides --preset balanced while keeping fast perf profile
+            with redirect_stdout(io.StringIO()), \
+                    patch.object(sys, 'argv', ['launcher', '--state-dir', work, '--preset', 'balanced', '--power-mode', 'lite']), \
+                    patch.object(launcher, 'on_battery_power', return_value=False), \
+                    patch.object(launcher.platform, 'system', return_value='Darwin'), \
+                    patch.object(launcher.platform, 'machine', return_value='arm64'), \
+                    patch.object(launcher.platform, 'mac_ver', return_value=('27.2.1', (), '')), \
+                    patch.object(launcher, 'exclusive_operation', return_value=nullcontext()), \
+                    patch.object(launcher, 'install_editor_defaults'), \
+                    patch.object(launcher.subprocess, 'Popen', _make_fake_popen(0)) as popen, \
+                    patch.object(launcher.subprocess, 'run', return_value=CompletedProcess([], 0)):
+                self.assertEqual(launcher.main(), 0)
+            cmd = popen.calls[0].args[0]
+            self.assertIn(f'-ExecCmds={", ".join(launcher.LITE_EXEC_CMDS)}', cmd)
+
+            out = io.StringIO()
+            with redirect_stdout(out), patch.object(sys, 'argv', ['launcher', '--list-presets']):
+                self.assertEqual(launcher.main(), 0)
+            self.assertIn('battery-saver', out.getvalue())
+            self.assertIn('balanced', out.getvalue())
 
     def test_lite_power_mode_uses_low_gpu_active_bg_and_mcp_port_override(self):
         with tempfile.TemporaryDirectory() as work:
