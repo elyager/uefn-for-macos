@@ -163,6 +163,16 @@ class BenchmarkPowerAndComparisonTests(unittest.TestCase):
         self.assertIn('| battery-saver | battery-saver | d3d12 | 61.5 | not measured | not measured |', md)
         self.assertIn('| performance | performance | d3d12 | 55.2 | 48.2 | 6.4 | 142.0 | 13.8 | 5% (10.0%/h) | 18.5 | 0 |', md)
 
+    def test_detect_seed_runtime_app_prefers_wine_14_fsevents(self):
+        from pathlib import Path
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            seed = Path(tmp)
+            self.assertIsNone(benchmark.detect_seed_runtime_app(seed))
+            v14 = seed / 'MetalSharp-Wine-14.0-fsevents.app'
+            v14.mkdir()
+            self.assertEqual(benchmark.detect_seed_runtime_app(seed), v14)
+
 
 if __name__ == '__main__':
     unittest.main()

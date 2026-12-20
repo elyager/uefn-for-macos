@@ -454,6 +454,12 @@ def ensure_cef_gpu_off_ini(state_dir):
     ini.write_text(text, encoding='utf-8')
 
 
+def detect_seed_runtime_app(seed_dir):
+    """Return a newer bundled Wine runtime (e.g. 14.0 FSEvents) if present in seed_dir."""
+    candidate = Path(seed_dir) / 'MetalSharp-Wine-14.0-fsevents.app'
+    return candidate if candidate.is_dir() else None
+
+
 def clone_seed(seed_dir, target_dir, *, clone_runtime=False, cef_gpu_off=False, runtime_app=None):
     target_dir.mkdir(parents=True, exist_ok=True)
     app_src = seed_dir / 'MetalSharp-Wine.app'
@@ -1193,7 +1199,7 @@ def main():
             else:
                 base_profile, extra_env, extra_args, poll_ms, cef_gpu_off, exp_renderer, exp_runtime = base_key, [], [], 500, True, None, None
             trial_renderer = exp_renderer or args.renderer
-            trial_runtime = args.runtime_app or exp_runtime
+            trial_runtime = args.runtime_app or exp_runtime or detect_seed_runtime_app(args.seed_dir)
             reuse = states.get(base_key) if warm else None
             print(f'\n=== Trial {idx + 1}/{len(trial_specs)}: {spec} ({trial_renderer}, poll={poll_ms}ms) ===', flush=True)
             res, state_dir = run_trial(

@@ -19,6 +19,11 @@ Snapshot of implemented features, measured baselines, and checks that require li
 
 ## 2. Recorded Hardware Measurements vs Pending Validation
 
+### Verified on AC Power (2026-12-19, Apple Silicon, macOS 27.2.1, UEFN 44.00, `MetalSharp-Wine-14.0-fsevents.app`)
+
+- **D3D12/SM6 launch, project lifecycle & diagnostics ([#1](https://github.com/elyager/uefn-for-macos/issues/1)):** Verified `--renderer d3d12 --perf-profile fast --d3d12-diag` (`D3D12 / SM6`, `0` RHI errors, `cef_gpu_disabled: true`, MCP active on port `8000`); created and opened `D3D12VerifyProj.uefnproject` (`24.3s`), spawned a `PointLight` actor via MCP, closed and reopened the project (`18.4s`), and exited via `ExitEditor()` with Wine's `WindowsPlatformNamedPipe.cpp` teardown exit `3` normalized to `clean_exit` (`0`). Also verified `SIGTERM` normalization (`143`, no legacy `241` wrap) and `--diagnose-last` / `launch-*.diagnosis.json`.
+- **Partial D3D12 preset harness run on AC Power ([#2](https://github.com/elyager/uefn-for-macos/issues/2)):** Verified `battery-saver` (`engine_init_s=96.87s`, `wall_to_mcp_s=125.88s`, `editor_cpu=131.4%`, `avg_system_load_w=10.93W`, `0` RHI errors) and `lite` (`engine_init_s=103.76s`, `wall_to_mcp_s=141.04s`, `editor_cpu=121.9%`, `avg_system_load_w=16.55W`, `0` RHI errors).
+
 ### Verified on AC Power (2026-12-08, Apple M3 16 GiB, macOS 27.2.1, UEFN 43.12, SmallTest)
 
 Recorded in private local logs (`logs/performance/2026-12-08-*`):
@@ -27,8 +32,8 @@ Recorded in private local logs (`logs/performance/2026-12-08-*`):
 
 ### Pending Live Hardware Validation
 
-These items cannot be executed offline without a physical Apple Silicon Mac, installed Fortnite/UEFN binaries, and an active Epic session:
+These items still require live hardware execution:
 
-1. **D3D12/SM6 map loading, editing, saving, and reopening verification ([#1](https://github.com/elyager/uefn-for-macos/issues/1)):** Verify clean launch, project load, edit/save/reopen, and clean `CloseEditor()` exit (`0` / `known_wine_named_pipe_teardown`) with `--perf-profile fast` on UEFN 43.12+.
-2. **Battery-power preset benchmarking ([#2](https://github.com/elyager/uefn-for-macos/issues/2)):** Run `python3 scripts/benchmark.py --presets battery-saver lite balanced performance --renderer d3d12` unplugged on Apple Silicon to record measured FPS, GPU frame time, and mAh/%-per-hour battery drain.
+1. **Saved-level persistence on a template island map ([#1](https://github.com/elyager/uefn-for-macos/issues/1)):** Repeat actor edit → save level → close → reopen verification on a writable template map (the 2026-12-19 project test verified project create/open/close/reopen and `ExitEditor()` teardown on `/Temp/Untitled_0`).
+2. **Full unplugged battery-power preset benchmarking ([#2](https://github.com/elyager/uefn-for-macos/issues/2)):** Run `python3 scripts/benchmark.py --presets battery-saver lite balanced performance --renderer d3d12 --workload viewport --settle-s 30` unplugged on Apple Silicon to complete `balanced`/`performance` and record real mAh/%-per-hour battery drain.
 3. **Host clean-install / notarized DMG end-to-end check:** Smoke-test packaged DMG installation across supported macOS releases (15–26/27).

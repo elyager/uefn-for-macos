@@ -56,7 +56,14 @@ The local benchmark logs in `logs/performance/2026-12-08-*` (private/gitignored)
 | `phase3-final-dx12` (`v14-fsevents-dx12`) | `d3d12` | `aggressive` (FSEvents wine) | `55.62` | `62.42` | `74.32` | `89.9` | `14.266` | `0` |
 | `phase3-final-dx12` (`v14-fsevents-dx12-warm`) | `d3d12` | `aggressive` (warm) | `51.12` | `51.96` | `64.84` | `92.1` | `14.880` | `0` |
 
-### Pending Hardware Measurements (`battery-saver` vs `lite` vs `balanced` vs `performance`)
+### Partial AC-Power Preset Run (2026-12-19, Apple Silicon, macOS 27.2.1, UEFN 44.00, `d3d12`, `MetalSharp-Wine-14.0-fsevents.app`)
+
+| Preset | Power Source | Engine Init (s) | Wall to MCP (s) | Steady Editor CPU (%) | Peak Footprint (GiB) | Avg System Load (W) | RHI Errors |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `battery-saver` | AC Power | `96.87` | `125.88` | `131.4` | `18.545` | `10.93` | `0` |
+| `lite` | AC Power | `103.76` | `141.04` | `121.9` | `18.561` | `16.55` | `0` |
+
+### Pending Hardware Measurements (`balanced` / `performance` & Unplugged Battery Drain)
 
 > [!IMPORTANT]
-> The corrected `battery-saver` (`30 FPS`, `40%`, `sg.*=0`), `lite`, `balanced`, and `performance` presets have **not yet been benchmarked end-to-end on live battery power** in this branch. Live FPS (`metalperftrace`), GPU frame time, and mAh/%-per-hour battery drain remain **unmeasured on hardware** until `scripts/benchmark.py --presets ...` is executed on a physical Apple Silicon Mac running on battery.
+> `balanced` and `performance` preset trials and **unplugged battery-power** runs for all 4 presets (`battery-saver`, `lite`, `balanced`, `performance`) remain **unmeasured on hardware** until `scripts/benchmark.py --presets ...` is executed end-to-end on a physical Apple Silicon Mac running on battery.
