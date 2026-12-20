@@ -1,4 +1,4 @@
-> Documento histórico conservado durante la limpieza del 3 de octubre de 2026. Los comandos, políticas y rutas describen el estado del ensayo en su fecha; no son instrucciones vigentes. Los artefactos, logs, fuentes y herramientas de las variantes retiradas se eliminan en esta limpieza. Consulte [la guía actual](../../README.md) y [el registro de limpieza](../LIMPIEZA-2026-10-03.md).
+> Documento histórico conservado durante la limpieza del 3 de octubre de 2026. Los comandos, políticas y rutas describen el estado del ensayo en su fecha; no son instrucciones vigentes. Los artefactos, logs, fuentes y herramientas de las variantes retiradas se eliminan en esta limpieza. Consulte [la guía actual](../../README.md) y [el registro de limpieza](LIMPIEZA-2026-10-03.md).
 
 # UEFN on macOS — CLI proof of concept
 
@@ -22,9 +22,9 @@ Un control separado con Notepad ARM64 verificó menús, texto y teclado en Wine;
 no certifica FEX x64, D3D12 ni CEF. La apertura utilizable de un proyecto sigue
 sin verificar. Una reinstalación completa no se justifica con los daños encontrados.
 
-Read the [complete audit, integrity results, decisions, and ordered next tasks](../AUDITORIA-2026-10-02.md)
-and its [machine-readable evidence](../audits/2026-10-02-evidence.json), then the
-[recovery results and current verification limits](../RECUPERACION-2026-10-02.md).
+Read the [complete audit, integrity results, decisions, and ordered next tasks](AUDITORIA-2026-10-02.md)
+and its [machine-readable evidence](audits/2026-10-02-evidence.json), then the
+[recovery results and current verification limits](RECUPERACION-2026-10-02.md).
 The dated findings and experimental commands below are historical. The accepted
 editor route remains ARM64 Wine + FEX + D3D12, without Rosetta, CrossOver, or a
 D3D11 editor fallback.
@@ -32,7 +32,7 @@ D3D11 editor fallback.
 ## Repository layout
 
 - `config/` contains maintained runtime and translation-suite configuration.
-- `docs/` contains the [project status](../ESTADO-DEL-PROYECTO.md) and
+- `docs/` contains the [project status](ESTADO-DEL-PROYECTO.md) and
   dated implementation plans.
 - `native/arm64ec-unwind/` and `native/translation-tests/` are cohesive native
   test units.

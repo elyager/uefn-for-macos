@@ -88,7 +88,7 @@ El Manager final se verificó en UI: dropdown con exactamente **Rosetta** y **Ap
 
 ## Retirada de artefactos
 
-Los resultados de los seis ensayos se conservan en este documento. Las apps temporales, engine Wine 11 descargado, snapshots privados, helpers, capturas y logs crudos de esta comparación se retiraron tras guardar el informe. Se recuperaron 1,997 GiB en los dos grupos temporales medidos. Check y dry-run de ambos perfiles pasaron de nuevo después de la retirada. El detalle de espacio se registra en [la limpieza del proyecto](../LIMPIEZA-2026-10-03.md). Las rutas temporales retiradas no son instalaciones mantenidas ni evidencia cruda todavía disponible.
+Los resultados de los seis ensayos se conservan en este documento. Las apps temporales, engine Wine 11 descargado, snapshots privados, helpers, capturas y logs crudos de esta comparación se retiraron tras guardar el informe. Se recuperaron 1,997 GiB en los dos grupos temporales medidos. Check y dry-run de ambos perfiles pasaron de nuevo después de la retirada. El detalle de espacio se registra en [la limpieza del proyecto](LIMPIEZA-2026-10-03.md). Las rutas temporales retiradas no son instalaciones mantenidas ni evidencia cruda todavía disponible.
 
 ## Aprendizajes
 

@@ -178,6 +178,9 @@ class DashboardTests(unittest.TestCase):
                         patch.object(launcher, 'install_lore_winsock'), \
                         patch.object(launcher, 'install_editor_defaults'), \
                         patch.object(launcher.subprocess, 'check_output', return_value='C:\\users\\fixture\\AppData\\Local'), \
+                        patch.object(launcher.subprocess, 'Popen', return_value=SimpleNamespace(
+                            returncode=0, wait=lambda: 0, poll=lambda: 0, terminate=lambda: None, kill=lambda: None,
+                        )), \
                         patch.object(launcher.subprocess, 'run', return_value=SimpleNamespace(returncode=0)), \
                         redirect_stdout(io.StringIO()):
                     self.assertEqual(launcher.main(), 0)
