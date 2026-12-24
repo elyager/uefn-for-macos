@@ -16,3 +16,5 @@ El instalador incluye el binario verificado, cuyo SHA-256 se fija en el lanzador
 El 10 de noviembre de 2026, el binario superó seis comprobaciones de Winsock. LoreFully completó la consulta de historial remoto sobre QUIC y UEFN completó la subida de su repositorio temporal en 5,09 segundos. El usuario confirmó la sesión en PS5 con el runtime aislado. Tras instalar el mismo DLL en el runtime habitual, las seis comprobaciones de Winsock volvieron a pasar.
 
 [Aviso de Wine](LICENSE) · [Licencia de Wine](COPYING.LIB)
+
+Modificación de `dlls/ws2_32/socket.c` registrada el 2026-11-10 (LGPL-2.1 §2(b)). Para garantizar disponibilidad continua del código fuente correspondiente (LGPL-2.1 §4), conserve o publique el tarball/fork del commit `702b230e88d538a2fa77bc3541726fcd7ada8f74` junto con las publicaciones que distribuyan `ws2_32.dll`.

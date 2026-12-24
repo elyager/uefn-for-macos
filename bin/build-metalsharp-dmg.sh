@@ -51,9 +51,49 @@ PYINSTALLER_CONFIG_DIR="$STAGING/cache" "$PYTHON" -m PyInstaller \
 mv "$STAGING/dist/uefn-tool" "$APP/Contents/Resources/Tool"
 cp "$ROOT/app/MetalSharp.icns" "$APP/Contents/Resources/MetalSharp.icns"
 cp "$ROOT/app/character.png" "$APP/Contents/Resources/character.png"
-"$PYTHON" -c 'import pathlib, shutil, sys, sysconfig
-shutil.copyfile(pathlib.Path(sysconfig.get_path("stdlib")) / "LICENSE.txt", sys.argv[1])' \
-  "$APP/Contents/Resources/Python License.txt"
+"$PYTHON" -c 'import pathlib, shutil, subprocess, sys, sysconfig
+resources = pathlib.Path(sys.argv[1])
+internal = pathlib.Path(sys.argv[2])
+shutil.copyfile(pathlib.Path(sysconfig.get_path("stdlib")) / "LICENSE.txt", resources / "Python License.txt")
+
+dynload = pathlib.Path(sysconfig.get_path("platstdlib")) / "lib-dynload"
+bundled_libs = [
+    ("libssl", "_ssl", ("LICENSE.txt", "LICENSE"), "OpenSSL License.txt", True),
+    ("libmpdec", "_decimal", ("share/doc/mpdecimal/COPYRIGHT.txt", "COPYRIGHT.txt", "LICENSE.txt"), "mpdecimal License.txt", True),
+    ("liblzma", "_lzma", ("COPYING", "COPYING.0BSD", "LICENSE"), "XZ License.txt", False),
+]
+
+def linked_dylib(module_prefix, dylib_prefix):
+    for ext in sorted(dynload.glob(f"{module_prefix}*.so")):
+        out = subprocess.check_output(["/usr/bin/otool", "-L", str(ext)], text=True)
+        for line in out.splitlines()[1:]:
+            path = line.strip().split(" ", 1)[0]
+            if pathlib.Path(path).name.startswith(dylib_prefix):
+                return pathlib.Path(path).resolve()
+    return None
+
+for dylib_prefix, module_prefix, candidates, dest_name, required in bundled_libs:
+    if not any(internal.glob(f"{dylib_prefix}*.dylib")):
+        continue
+    origin = linked_dylib(module_prefix, dylib_prefix)
+    found = None
+    if origin is not None:
+        for parent in origin.parents:
+            for rel in candidates:
+                candidate = parent / rel
+                if candidate.is_file():
+                    found = candidate
+                    break
+            if found is not None or parent == pathlib.Path("/"):
+                break
+    if found is not None:
+        shutil.copyfile(found, resources / dest_name)
+    elif required:
+        raise SystemExit(f"Missing required license file for bundled {dylib_prefix} (linked from {origin})")
+' "$APP/Contents/Resources" "$APP/Contents/Resources/Tool/_internal"
+cp "$ROOT/scripts/runtime/lore-winsock/LICENSE" "$APP/Contents/Resources/Wine License.txt"
+cp "$ROOT/scripts/runtime/lore-winsock/COPYING.LIB" "$APP/Contents/Resources/Wine LGPL-2.1.txt"
+cp "$ROOT/THIRD_PARTY_NOTICES.md" "$APP/Contents/Resources/Third-Party Notices.txt"
 
 /usr/bin/xcrun swiftc -target arm64-apple-macos15.0 -swift-version 5 -O \
   -framework AppKit -framework AVFoundation -module-cache-path "$STAGING/module-cache" \

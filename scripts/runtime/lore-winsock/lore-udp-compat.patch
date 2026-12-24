@@ -1,12 +1,15 @@
 --- a/dlls/ws2_32/socket.c
 +++ b/dlls/ws2_32/socket.c
-@@ -2574,6 +2574,16 @@
+@@ -2574,6 +2574,19 @@
      SetLastError( NtStatusToWSAError( status ) );
      TRACE( "status %#lx.\n", status );
      return status ? -1 : 0;
 +}
 +
-+
++/*
++ * Modified 2026-11-10 for uefn-for-macos (LGPL-2.1-or-later, Section 2(b)):
++ * Added IP_ECN, IPV6_ECN, and IPv4 UDP IPV6_V6ONLY compatibility handling for Lore QUIC.
++ */
 +static BOOL is_udp_socket_family( SOCKET socket, int family )
 +{
 +    WSAPROTOCOL_INFOW info;
