@@ -69,6 +69,12 @@ This repository is an independent **integration layer, patch set, and macOS laun
 
 This project is independent and is not affiliated with Epic Games or MetalSharp.
 
+## Disclaimer
+
+This software is experimental and provided "as is", without warranty of any kind (see [LICENSE](LICENSE)). Use it at your own risk and keep backups of your UEFN projects.
+
+Running UEFN on macOS via Wine, FEX, D3D12 translation layers, or third-party downloaders is not supported by Epic Games or Apple. You are solely responsible for complying with the Epic Games EULA/Terms of Service, Apple software licenses (including Game Porting Toolkit / D3DMetal if used), and any local laws. The author is not affiliated with Epic Games, Apple, or MetalSharp and accepts no liability for data loss, system issues, or account actions.
+
 ## Documentation & Tests
 
 Start at [docs/README.md](docs/README.md) for active guides ([ARCHITECTURE.md](docs/ARCHITECTURE.md), [STATUS.md](docs/STATUS.md), [TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md), [PERFORMANCE-AND-PRESETS.md](docs/PERFORMANCE-AND-PRESETS.md), [TECHNOLOGY-GLOSSARY.md](docs/TECHNOLOGY-GLOSSARY.md)), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party licenses and notices, and [docs/history/README.md](docs/history/README.md) for archived Oct–Nov 2026 research reports.
