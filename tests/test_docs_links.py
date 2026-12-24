@@ -11,6 +11,7 @@ LINK_RE = re.compile(r'\[[^\]]*\]\(([^)]+)\)')
 ACTIVE_DOCS = (
     'README.md',
     'CONTEXT.md',
+    'THIRD_PARTY_NOTICES.md',
     'docs/README.md',
     'docs/ARCHITECTURE.md',
     'docs/STATUS.md',
@@ -60,6 +61,21 @@ class DocsAndPackagingTests(unittest.TestCase):
 
         dmg_script = (ROOT / 'bin/build-metalsharp-dmg.sh').read_text(encoding='utf-8')
         self.assertIn('docs/METALSHARP-DMG.txt', dmg_script)
+        for license_name in (
+            'LICENSE.txt',
+            'Python License.txt',
+            'OpenSSL License.txt',
+            'mpdecimal License.txt',
+            'Wine License.txt',
+            'Wine LGPL-2.1.txt',
+            'Sparkle License.txt',
+            'Third-Party Notices.txt',
+        ):
+            self.assertIn(license_name, dmg_script, f'Missing bundled license in DMG script: {license_name}')
+
+        patch_text = (ROOT / 'scripts/runtime/lore-winsock/lore-udp-compat.patch').read_text(encoding='utf-8')
+        self.assertIn('Modified 2026-11-10', patch_text)
+        self.assertIn('LGPL-2.1', patch_text)
 
     def test_historical_docs_are_archived_out_of_docs_root(self) -> None:
         docs_dir = ROOT / 'docs'

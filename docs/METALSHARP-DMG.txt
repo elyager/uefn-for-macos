@@ -44,7 +44,9 @@ copy of any test projects. Installation, Epic updates, editor behavior, and
 local Fortnite play are separate parts of the test.
 
 Dependencies are downloaded on demand from their official releases and
-checked by SHA-256. The DMG includes its own Python runtime.
+checked by SHA-256. The DMG includes its own Python runtime and third-party
+license notices under Contents/Resources/. This app is independent and is not
+affiliated with Epic Games or MetalSharp.
 
 Epic install guide
 https://dev.epicgames.com/documentation/fortnite/install-and-launch-fortnite-creative-and-unreal-editor-for-fortnite
