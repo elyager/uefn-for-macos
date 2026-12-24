@@ -18,7 +18,7 @@ When packaged via [`bin/build-metalsharp-dmg.sh`](bin/build-metalsharp-dmg.sh), 
 
 ### Wine `ws2_32.dll` Corresponding Source (LGPL-2.1-or-later)
 
-[`scripts/runtime/lore-winsock/ws2_32.dll`](scripts/runtime/lore-winsock/README.md) is built from Wine as pinned by MetalSharp Wine 6.0 (commit `702b230e88d538a2fa77bc3541726fcd7ada8f74` in [metalsharp/MetalSharp-Wine](https://github.com/metalsharp/MetalSharp-Wine/tree/702b230e88d538a2fa77bc3541726fcd7ada8f74)) with [`scripts/runtime/lore-winsock/lore-udp-compat.patch`](scripts/runtime/lore-winsock/lore-udp-compat.patch) applied. See [`scripts/runtime/lore-winsock/README.md`](scripts/runtime/lore-winsock/README.md) for exact build steps, [`scripts/runtime/lore-winsock/LICENSE`](scripts/runtime/lore-winsock/LICENSE), and [`scripts/runtime/lore-winsock/COPYING.LIB`](scripts/runtime/lore-winsock/COPYING.LIB).
+[`scripts/runtime/lore-winsock/ws2_32.dll`](scripts/runtime/lore-winsock/README.md) is built from Wine as pinned by MetalSharp Wine 6.0 (commit `702b230e88d538a2fa77bc3541726fcd7ada8f74` mirrored at [elyager/MetalSharp-Wine](https://github.com/elyager/MetalSharp-Wine/tree/702b230e88d538a2fa77bc3541726fcd7ada8f74)) with [`scripts/runtime/lore-winsock/lore-udp-compat.patch`](scripts/runtime/lore-winsock/lore-udp-compat.patch) applied. See [`scripts/runtime/lore-winsock/README.md`](scripts/runtime/lore-winsock/README.md) for exact build steps, [`scripts/runtime/lore-winsock/LICENSE`](scripts/runtime/lore-winsock/LICENSE), and [`scripts/runtime/lore-winsock/COPYING.LIB`](scripts/runtime/lore-winsock/COPYING.LIB).
 
 ## Downloaded on Demand (Not Redistributed)
 
