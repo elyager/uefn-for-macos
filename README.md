@@ -57,6 +57,18 @@ See [docs/PERFORMANCE-AND-PRESETS.md](docs/PERFORMANCE-AND-PRESETS.md) for exact
   ```
 - **Standalone packages:** Build the shareable CLI zip with `python3 bin/package-apple-silicon.py` (see [docs/APPLE-SILICON-LAUNCHER.md](docs/APPLE-SILICON-LAUNCHER.md)) or the standalone `.app`/DMG with `./bin/build-metalsharp-dmg.sh`.
 
+## Credits & Upstream Stack
+
+This repository is an independent **integration layer, patch set, and macOS launcher**—it does not implement CPU emulation, Windows API translation, or Direct3D-to-Metal translation from scratch. The heavy lifting is done by upstream projects:
+
+- **[MetalSharp-Wine](https://github.com/metalsharp/MetalSharp-Wine)** — Prebuilt macOS Wine runtime packaging **[Wine](https://github.com/wine-mirror/wine)**, **[FEX](https://github.com/FEX-Emu/FEX)** (ARM64EC x86-64 translation), and **[Mullion](https://github.com/dttdrv/mullion)** / **[DXMT](https://github.com/3Shain/dxmt)** (Direct3D-to-Metal translation).
+- **[Apple Game Porting Toolkit](https://developer.apple.com/games/game-porting-toolkit) (D3DMetal) & Rosetta 2** — Optional x86-64/D3D12 execution path on macOS.
+- **[Legendary](https://github.com/legendary-gl/legendary)** — Open-source Epic Games CLI used to authenticate and download the user's own Fortnite and UEFN builds.
+
+**What this project adds:** UEFN-specific Wine compatibility patches (Lore QUIC `ws2_32.dll`, `winemac.drv` submenu focus/tooltip fix, `wineserver` FSEvents watcher, and runtime allocation/watcher fixes), D3D12/SM6 preflight and crash diagnostics, centralized power/performance presets, an APFS-isolated benchmark harness, an observatory dashboard, and the native macOS launcher/DMG packaging.
+
+This project is independent and is not affiliated with Epic Games or MetalSharp.
+
 ## Documentation & Tests
 
 Start at [docs/README.md](docs/README.md) for active guides ([ARCHITECTURE.md](docs/ARCHITECTURE.md), [STATUS.md](docs/STATUS.md), [TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md), [PERFORMANCE-AND-PRESETS.md](docs/PERFORMANCE-AND-PRESETS.md), [TECHNOLOGY-GLOSSARY.md](docs/TECHNOLOGY-GLOSSARY.md)) and [docs/history/README.md](docs/history/README.md) for archived Oct–Nov 2026 research reports.
