@@ -6,6 +6,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 FILES = (
     ('docs/APPLE-SILICON-LAUNCHER.md', 'README.md'),
+    ('LICENSE', 'LICENSE'),
     ('THIRD_PARTY_NOTICES.md', 'THIRD_PARTY_NOTICES.md'),
     ('bin/run-mullion-uefn.py', 'bin/run-mullion-uefn.py'),
     ('scripts/runtime/common.py', 'scripts/runtime/common.py'),

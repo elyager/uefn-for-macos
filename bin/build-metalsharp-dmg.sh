@@ -91,6 +91,7 @@ for dylib_prefix, module_prefix, candidates, dest_name, required in bundled_libs
     elif required:
         raise SystemExit(f"Missing required license file for bundled {dylib_prefix} (linked from {origin})")
 ' "$APP/Contents/Resources" "$APP/Contents/Resources/Tool/_internal"
+cp "$ROOT/LICENSE" "$APP/Contents/Resources/LICENSE.txt"
 cp "$ROOT/scripts/runtime/lore-winsock/LICENSE" "$APP/Contents/Resources/Wine License.txt"
 cp "$ROOT/scripts/runtime/lore-winsock/COPYING.LIB" "$APP/Contents/Resources/Wine LGPL-2.1.txt"
 cp "$ROOT/THIRD_PARTY_NOTICES.md" "$APP/Contents/Resources/Third-Party Notices.txt"

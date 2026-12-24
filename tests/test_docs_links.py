@@ -62,6 +62,7 @@ class DocsAndPackagingTests(unittest.TestCase):
         dmg_script = (ROOT / 'bin/build-metalsharp-dmg.sh').read_text(encoding='utf-8')
         self.assertIn('docs/METALSHARP-DMG.txt', dmg_script)
         for license_name in (
+            'LICENSE.txt',
             'Python License.txt',
             'OpenSSL License.txt',
             'mpdecimal License.txt',
