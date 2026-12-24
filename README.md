@@ -73,7 +73,7 @@ This project is independent and is not affiliated with Epic Games or MetalSharp.
 
 Start at [docs/README.md](docs/README.md) for active guides ([ARCHITECTURE.md](docs/ARCHITECTURE.md), [STATUS.md](docs/STATUS.md), [TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md), [PERFORMANCE-AND-PRESETS.md](docs/PERFORMANCE-AND-PRESETS.md), [TECHNOLOGY-GLOSSARY.md](docs/TECHNOLOGY-GLOSSARY.md)), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party licenses and notices, and [docs/history/README.md](docs/history/README.md) for archived Oct–Nov 2026 research reports.
 
-This project is licensed under the [MIT License](LICENSE) (third-party components and Wine patches retain their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)). It is independent and is not affiliated with Epic Games or MetalSharp.
+This project is licensed under the [MIT License](LICENSE) (third-party components and Wine patches retain their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
 
 ```sh
 python3 -m unittest discover -s tests
