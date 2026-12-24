@@ -104,7 +104,7 @@ option initializes the runtime and preferences without opening the editor.
 
 ## Publish a standalone launcher release
 
-The Developer ID DMG checks [the public release feed](https://github.com/elyager/uefn-for-macos-releases/releases/latest/download/appcast.xml) while the launcher runs. The DMG and its appcast are release assets in the [downloads repository](https://github.com/elyager/uefn-for-macos-releases/releases).
+The Developer ID DMG checks [the public release feed](https://github.com/elyager/uefn-for-macos/releases/latest/download/appcast.xml) while the launcher runs. The DMG and its appcast are release assets in the [GitHub releases page](https://github.com/elyager/uefn-for-macos/releases).
 
 1. Increase both the visible version and `CFBundleVersion` for each release. Build the signed DMG with the project's Developer ID Application identity.
 
